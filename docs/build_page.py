@@ -88,7 +88,7 @@ th { color:var(--ink); font-weight:600; background:var(--bg-soft); } tr:last-chi
 .lockup { display:flex; align-items:center; gap:16px; margin:6px 0 4px; flex-wrap:wrap; }
 .lockup .times { color:var(--muted); font-size:22px; }
 .partner { display:flex; align-items:center; gap:10px; font-size:20px; color:var(--ink); }
-.partner img { border-radius:50%; }
+.partner img { width:auto; }
 figure { margin:18px 0; } figure img { width:100%; height:auto; border:1px solid var(--line-strong); border-radius:12px; display:block; }
 figure.narrow img { max-width:420px; }
 figcaption { color:var(--muted); font-size:13.5px; margin-top:8px; }
