@@ -123,3 +123,13 @@ def test_outcome_webhook_is_signed(monkeypatch):
     want = hmac.new(b"s3", sent["data"], hashlib.sha256).hexdigest()
     assert sent["headers"]["X-Signature"] == want
     assert "नमस्ते" in sent["data"].decode()
+
+
+def test_watchdog_idle_clock_uses_the_last_message():
+    from datetime import datetime, timezone
+    import sip_watchdog
+    now = datetime(2026, 11, 26, 8, 0, 40, tzinfo=timezone.utc)
+    s = {"created_at": "2026-11-26T08:00:00Z",
+         "items": [{"created_at": "2026-11-26T08:00:05Z"}, {"created_at": "2026-11-26T08:00:10Z"}]}
+    assert sip_watchdog.idle_seconds(s, now) == 30
+    assert sip_watchdog.idle_seconds({"created_at": "2026-11-26T08:00:00Z", "items": []}, now) == 40

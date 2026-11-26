@@ -37,6 +37,9 @@ Verified 2026-11-26 on a Vobiz sub-account with an India number. Secrets stay in
 - Fish's outbound traffic has no fixed IPs, so the Vobiz outbound trunk must use credentials, not an IP list.
 - Cold transfer to a human needs the carrier to honour SIP REFER; warm transfer needs the termination set.
 - Fish agents have no silence handling: a caller who goes quiet keeps the line open until `conversation.max_duration_seconds` (default 1800 s). The demo agent is capped at 300 s.
+- **Silence workaround:** `python sip_watchdog.py` polls the agent's active sessions and ends any whose last
+  message is older than `SILENCE_END_S` (default 25 s) with `POST /v1/agent/sessions/{id}/end`. It cannot make the
+  agent say "are you still there?" first (no API to inject speech), so the call is simply ended.
 - Not yet verified: TLS/SRTP, DTMF, transfer.
 
 - A Fish agent converses in **one** configured language per session (`voice.speaking_language`). With `en` it
