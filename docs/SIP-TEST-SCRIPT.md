@@ -44,3 +44,10 @@ related control is `conversation.max_duration_seconds` (60-3600, default 1800). 
 the line, and the billed session, for up to 30 minutes. Mitigation applied: the demo agent is capped at
 300 s (published v4). The streaming build (Gemini bridge) does handle this: it asks after `SILENCE_PROMPT_S`
 seconds, then says goodbye and hangs up. To report to Fish as a platform gap.
+
+### Line 14 with the watchdog (session sess_621a5682..., 39 s, agent v4 + `sip_watchdog.py`)
+
+**Passed (workaround).** The agent greeted, the caller said "hello", the agent replied at 08:25:28.8 UTC, and
+the caller stayed silent. The watchdog logged "silent for 25 s: ended the call (HTTP 204)" and Fish closed the
+session at 08:25:56, about 27 s after the last message (25 s threshold plus a 3 s poll). Fish records an
+API-ended call as `end_reason: user_hangup`. The call is ended without a goodbye or "are you still there?".
