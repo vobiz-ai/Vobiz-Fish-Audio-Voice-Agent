@@ -25,4 +25,12 @@ own latency: median under 1.5 s, worst under 2.5 s over 30+ turns.
 | 3b (re-test) | 2026-11-26 | sess_48af97cb... (40 s, inbound) | 4.5 / 6.77% | about 2180 (worst 2200, only 3 replies) | none on line 8 | After the language fix the agent answered every Hindi turn in Devanagari, followed a correction ("not the long i, the long o") and gave correct example words. English and Hinglish replies not re-tested. Latency was higher than the English calls; 3 replies is too few to say whether Hindi is slower. |
 | 4 | 2026-11-26 | sess_61ec5257... (32 s, inbound, speakerphone) | 4.5 / 9.1% | about 2160 (worst 2700, 4 replies) | not judged | Only "am I audible" questions, so noise handling and echo were barely exercised; agent answered in English (language fix did not break English), no self-interruption visible in the transcript, hung up after bye. Latency higher than Call 3 (v1 agent, English): possible effect of the Hindi setting in v2, A/B pending. |
 | 3c (A/B, agent v3: speaking language `en` + follow-the-caller prompt) | 2026-11-26 | sess_62afb0fc... (58 s, inbound) | 4.5 / 4.49% | 1360 (worst 1680, 4 replies) | line 8 again: answered Hinglish and Hindi in English | The prompt alone did not make the agent answer in Hindi; `speaking_language` decides the reply language. Latency was lower than v2 (about 2.1 s), but the replies were short English ones, so language and reply length are mixed in. Caller hung up without saying bye. |
-| 5 | | | | | | |
+| 5 | 2026-11-26 | sess_8543cd76... (47 s, inbound, agent v3) | 4.5 / 5.32% | 1520 (worst 2800, 4 replies) | line 13 (no transfer built); lines 11 and 14 not exercised | Line 12 passed: asked who won the cricket World Cup, it said it did not know and offered a person, no invention. Line 13: asked for a human, it said it cannot connect from this call (transfer is not configured). Line 14: the caller did not stay silent, so the silence re-prompt was not tested. Line 11: no lookup tool configured. Line 15 passed: said goodbye and hung up itself. |
+
+## Latency summary (from the recordings, `tools/sip_latency.py`, 2026-11-26)
+
+41 agent replies over 9 calls: **median 1340 ms, 90th percentile 2180 ms, worst 2800 ms**.
+English-speaking agent (v1, v3): 34 replies, median 1100 ms, 90th percentile 2160 ms.
+Hindi-speaking agent (v2): 7 replies, median 2160 ms, worst 2700 ms.
+Targets: median under 1500 ms (met), worst under 2500 ms (not met: 2800 ms). These are estimates from audio
+energy on a shared two-track recording, not Fish's own timings, and the Hindi sample is small.

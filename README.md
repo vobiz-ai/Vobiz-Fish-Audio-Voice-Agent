@@ -85,6 +85,15 @@ Gemini's first reply text takes 0.8-1.2 s. 8 kHz PCM is accepted by Fish's WebSo
 speaking only when it has the end of the text, hence the flush. Not yet done: 30+ turn table,
 17-step real-call script, Hinglish, human transfer, hosting near Vobiz.
 
+## SIP route (Fish's own agent platform)
+
+A second way in: Fish Audio's Voice Agents platform answers calls from a Vobiz SIP trunk, no bridge
+needed. Setup and gotchas: [docs/SIP-SETUP.md](docs/SIP-SETUP.md); test script and results:
+[docs/SIP-TEST-SCRIPT.md](docs/SIP-TEST-SCRIPT.md). Both directions work. Over 41 replies, caller stops
+to agent speaks was median 1.34 s, 90th percentile 2.18 s, worst 2.8 s; Hindi mode was slower (7 replies,
+median 2.16 s) and a Fish agent converses in one configured language. Packet loss on the Vobiz leg was
+4-15%; transfer and the silence re-prompt are not verified there.
+
 ## Testing and layout
 
 `pip install -r requirements-dev.txt && pytest` runs whole calls against a fake Vobiz, Gemini and
