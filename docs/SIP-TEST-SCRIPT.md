@@ -1,0 +1,26 @@
+# Real-call test script (runbook step 6), for the Fish Audio agent over Vobiz SIP
+
+Five calls, to +917965860851 (inbound) or `python sip_call.py --to +91...` (outbound). After each call
+run `python tools/sip_latency.py SESSION_ID` and read the Fish session and the Vobiz call record.
+Mark pass/fail per line.
+
+| Call | Where | Lines to run | Pass |
+|---|---|---|---|
+| **1 Inbound, quiet room** | handset | **1** answer and wait; **2** talk over the greeting; **3** ask three normal questions; **4** long question with a pause mid-sentence | greeting within ~1 s; it stops when you talk; each answer under ~1.5 s, 1-2 sentences; waits for the end of your sentence |
+| **2 Outbound, quiet room** | handset | **5** cough, tap the phone, say "hmm" during a long answer; **6** "wait, stop, I have a different question"; **7** mumble something unclear | keeps talking; stops within ~0.5 s and answers the new question; asks you to repeat, does not guess |
+| **3 Inbound, languages** | handset | **8** a full sentence in Hindi, then in Hinglish; **10** give a phone number, a date and a name | answers in that language, correct script; repeats the three details back correctly |
+| **4 Inbound, speakerphone + noise** | speakerphone, TV or traffic on | **9** ask a question over the noise; **17** speakerphone | understands, no language jump; no self-interruptions (echo) |
+| **5 Inbound, tools and ending** | handset | **11** something needing a lookup (if configured); **12** out of scope; **13** ask for a human; **14** stay silent 10 s; **15** say goodbye | filler during a lookup; says it does not know, offers a person; transfers (if built); re-prompts once then closes; summarises, says goodbye, hangs up |
+
+Then **16**: no gaps or unexplained cut-offs in the recordings; the post-call summary exists. The agent's
+own latency: median under 1.5 s, worst under 2.5 s over 30+ turns.
+
+## Results (fill in)
+
+| Call | Date | Session | Vobiz MOS / loss | Median ms | Lines failed | Notes |
+|---|---|---|---|---|---|---|
+| 1 | | | | | | |
+| 2 | | | | | | |
+| 3 | | | | | | |
+| 4 | | | | | | |
+| 5 | | | | | | |
