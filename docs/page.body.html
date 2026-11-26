@@ -1,0 +1,239 @@
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="toprow">
+      <a class="logo" href="#top"><span class="logo-mark">V</span>vobiz<small>Docs</small></a>
+      <div class="top-actions">
+        <button class="theme" type="button" id="theme">Theme</button>
+        <a class="btn-dash" href="https://console.vobiz.ai" target="_blank" rel="noopener">Dashboard</a>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Docs sections">
+      <a class="tab" href="#top">Get started</a><a class="tab" href="#top">Voice API</a>
+      <a class="tab" href="#top">SIP trunking</a><a class="tab on" href="#top">Integrations</a>
+      <a class="tab" href="#top">API reference</a>
+    </nav>
+  </div>
+</header>
+<div class="layout" id="top">
+  <aside class="sidebar" aria-label="Integrations">
+    <div class="side-group">AI Voice Platforms</div>
+    <ul class="side-list">
+      <li><a href="#top">Vapi</a></li><li><a href="#top">Retell AI</a></li>
+      <li><a href="#top">LiveKit</a></li><li><a href="#top">Pipecat</a></li><li><a href="#top">Bolna</a></li>
+      <li><a href="#top">Ultravox</a></li><li><a href="#top">OpenAI Realtime</a></li>
+      <li><a class="on" href="#top">Fish Audio <span class="badge">New</span></a></li>
+      <li><a href="#top">WebSockets</a></li>
+    </ul>
+  </aside>
+  <main><article>
+
+<h1 id="title" style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px">
+  <span>Fish Audio + Vobiz | AI Voice Agent on Real Phone Numbers</span>
+  <button class="copy-page" type="button" id="copypage">Copy page</button>
+</h1>
+<p class="lead">Answer and place real phone calls with an agent that listens with Gemini Live and speaks with Fish Audio, over one Vobiz media WebSocket. Callers can interrupt it at any time, and background noise does not cut it off.</p>
+
+<h2 id="intro">Introduction</h2>
+<p><a href="https://fish.audio" target="_blank" rel="noopener">Fish Audio</a> makes text-to-speech models and a voice library that speak in many languages and clone voices from short samples. This integration lets you put a Fish Audio voice on a Vobiz phone number: the caller's audio goes to Gemini Live, which hears them and writes the reply, and Fish Audio speaks it back on the call.</p>
+
+<h2 id="video">Watch it work</h2>
+<div class="video" role="img" aria-label="Video placeholder"><div><div class="vmark">vobiz &times; Fish Audio</div><div class="vsoon">Video coming soon</div></div></div>
+<p class="caption">A real call to a Vobiz number answered by the Fish Audio voice agent, including an interruption and a second language.</p>
+
+<h2 id="build">What you'll build</h2>
+<ul>
+  <li>A phone number that answers with a Fish Audio voice and holds a natural conversation.</li>
+  <li>Interruptions: the caller can talk over the agent and it stops within a fraction of a second.</li>
+  <li>Noise and echo handling: coughs, taps and line noise do not stop the agent.</li>
+  <li>The agent ends the call itself after saying goodbye.</li>
+</ul>
+<div class="callout note"><div><strong>Scope.</strong> Inbound and outbound. Inbound: attach a Vobiz number to a Voice Application. Outbound: <code>python call.py</code> dials a number and connects it to the agent.</div></div>
+
+<h2 id="how">How it works</h2>
+<div class="diagram" id="diagram"><!--SVG--></div>
+<ol>
+  <li>The caller dials your Vobiz number. Vobiz fetches your <code>/answer</code> URL and gets the answer XML below, which opens a bidirectional <code>&lt;Stream&gt;</code> WebSocket to the bridge.</li>
+  <li>The bridge receives the caller's audio (mu-law, 8 kHz), converts it to 16 kHz PCM and sends it to Gemini Live, which hears the caller, decides when they have finished and writes the reply as text.</li>
+  <li>The bridge streams that text, word by word, to Fish Audio over a WebSocket that was opened before the turn began.</li>
+  <li>Fish Audio returns speech as PCM 8 kHz. The bridge converts it to mu-law and plays it to Vobiz in 20 ms frames.</li>
+  <li>If the caller speaks over the agent, the bridge detects it from the caller's audio, tells Vobiz to clear the queued audio and stops the reply.</li>
+  <li>When the conversation is over, the agent says goodbye and the bridge ends the call after the goodbye has played.</li>
+</ol>
+
+<h2 id="audio">Audio and connection details</h2>
+<div class="table-wrap"><table>
+<tr><th>Leg</th><th>Format</th><th>Notes</th></tr>
+<tr><td>Vobiz &rarr; bridge</td><td>mu-law, 8 kHz, mono</td><td><code>contentType="audio/x-mulaw;rate=8000"</code>, <code>audioTrack="inbound"</code></td></tr>
+<tr><td>Bridge &rarr; Gemini Live</td><td>PCM16, 16 kHz</td><td>Upsampled in the bridge</td></tr>
+<tr><td>Fish Audio &rarr; bridge</td><td>PCM16, 8 kHz</td><td>Requested with <code>format: "pcm"</code>, <code>sample_rate: 8000</code>; Fish Audio has no mu-law output</td></tr>
+<tr><td>Bridge &rarr; Vobiz</td><td>mu-law, 8 kHz</td><td><code>playAudio</code> frames of 20 ms (160 bytes), no <code>streamId</code> in the message</td></tr>
+</table></div>
+<div class="callout warn"><div><strong>Set <code>keepCallAlive="true"</code>.</strong> Without it Vobiz hangs up the moment the XML ends. Also use <code>audioTrack="inbound"</code> with <code>bidirectional="true"</code>; <code>both</code> is rejected.</div></div>
+
+<h2 id="requirements">Requirements</h2>
+<ul>
+  <li>A <a href="https://console.vobiz.ai" target="_blank" rel="noopener">Vobiz account</a> with balance, a voice number, and your Auth ID and Auth Token.</li>
+  <li>A <a href="https://fish.audio/app/api-keys" target="_blank" rel="noopener">Fish Audio API key</a>. The free model <code>s2.1-pro-free</code> needs no credit.</li>
+  <li>A <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini API key</a> with access to Gemini Live.</li>
+  <li>Python 3.10 or newer.</li>
+  <li>A public HTTPS URL for the app. For development use a tunnel such as <code>cloudflared tunnel --url http://127.0.0.1:5050</code>.</li>
+</ul>
+
+<h2 id="step1">Step 1: Configure</h2>
+<div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>git clone https://github.com/vobiz-ai/Vobiz-Fish-Audio-Voice-Agent.git
+cd Vobiz-Fish-Audio-Voice-Agent
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env</code></pre></div>
+<p>Edit <code>.env</code>:</p>
+<div class="codeblock"><div class="code-head"><span>.env</span><button class="copy" type="button">Copy</button></div><pre><code>FISH_API_KEY=your_fish_audio_key
+GEMINI_API_KEY=your_gemini_key
+STREAM_SECRET=a_random_string_of_letters_and_digits   # openssl rand -hex 16
+PUBLIC_HOSTNAME=your-tunnel-host.example.com          # no https://</code></pre></div>
+
+<h2 id="step2">Step 2: Run it</h2>
+<div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>python app.py</code></pre></div>
+<p>Check that it is up and which models are in use:</p>
+<div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>curl http://127.0.0.1:5050/health</code></pre></div>
+
+<h2 id="step3">Step 3: Place a call</h2>
+<h3 id="inbound">Inbound: point your number at the bridge</h3>
+<ol>
+  <li>In the <a href="https://console.vobiz.ai" target="_blank" rel="noopener">Vobiz console</a>, open <strong>Voice &rarr; Applications</strong> and create an application.</li>
+  <li>Set the <strong>Answer URL</strong> to <code>https://PUBLIC_HOSTNAME/answer</code> (POST) and the <strong>Hangup URL</strong> to <code>https://PUBLIC_HOSTNAME/hangup</code> (POST).</li>
+  <li>Attach your Vobiz number to the application. If it is linked to a SIP trunk or another application, detach it first.</li>
+  <li>Call the number from any phone.</li>
+</ol>
+<h3 id="outbound">Outbound</h3>
+<p>Add <code>VOBIZ_AUTH_ID</code>, <code>VOBIZ_AUTH_TOKEN</code> and <code>FROM_NUMBER</code> (a number your account owns) to <code>.env</code>, then:</p>
+<div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>python call.py --to +91XXXXXXXXXX
+python call.py --dry-run     # print the request without dialling</code></pre></div>
+<div class="callout note"><div>Outbound calls are billed and ring a real phone. Call only numbers you may call. Start <code>app.py</code> and the tunnel first, because Vobiz fetches the answer URL the moment the callee answers.</div></div>
+
+<h2 id="see">What you'll see</h2>
+<p>The app logs each turn with its timings. This is the output of a real inbound call, with the call ID removed:</p>
+<div class="codeblock"><div class="code-head"><span>console</span><button class="copy" type="button">Copy</button></div><pre><code>INFO call: stream started, mediaFormat={'encoding': 'audio/x-mulaw', 'sampleRate': 8000}
+INFO call: Gemini Live connected in 907 ms
+INFO call: caller: Hello.
+INFO call: turn 2: caller stopped -&gt; first reply text 1157 ms
+INFO call: agent: How can I assist you today?
+INFO call: turn 2: reply text arrived in 2 chunks over 186 ms
+INFO call: turn 2: caller stopped -&gt; first audio sent 1704 ms (Fish Audio 547 ms after first text)
+INFO call: caller: Okay, got it. I want to say okay, good boy.
+INFO call: agent: Goodbye, and have a wonderful day.
+INFO call: goodbye played: hanging up
+INFO call: call ended: 1 barge-ins; line noise floor 0, speech threshold 250, peak 3671
+INFO app: hangup: duration=27 cause=NORMAL_CLEARING</code></pre></div>
+<div class="table-wrap"><table>
+<tr><th>Line</th><th>Meaning</th></tr>
+<tr><td><code>caller: ...</code></td><td>What Gemini Live heard the caller say</td></tr>
+<tr><td><code>caller stopped -&gt; first reply text</code></td><td>Time from the caller's last loud audio to the first word of the reply</td></tr>
+<tr><td><code>caller stopped -&gt; first audio sent</code></td><td>Time until the first audio frame went to Vobiz, with Fish Audio's share since the first text</td></tr>
+<tr><td><code>barge-in</code></td><td>The caller spoke over the agent and playback was stopped</td></tr>
+<tr><td><code>playback gaps</code></td><td>Logged only if audio arrived late and the caller heard silence</td></tr>
+<tr><td><code>goodbye played: hanging up</code></td><td>The agent said goodbye and the bridge ended the call</td></tr>
+<tr><td><code>noise floor / threshold / peak</code></td><td>Line levels, used to tune <code>BARGE_IN_MS</code></td></tr>
+</table></div>
+
+<h2 id="xml">The answer XML</h2>
+<div class="codeblock"><div class="code-head"><span>xml</span><button class="copy" type="button">Copy</button></div><pre><code>&lt;Response&gt;
+  &lt;Stream bidirectional="true" audioTrack="inbound" keepCallAlive="true"
+          contentType="audio/x-mulaw;rate=8000"&gt;
+    wss://YOUR_HOST/media/YOUR_SECRET
+  &lt;/Stream&gt;
+&lt;/Response&gt;</code></pre></div>
+<div class="table-wrap"><table>
+<tr><th>Attribute</th><th>Value</th><th>Why</th></tr>
+<tr><td><code>bidirectional</code></td><td><code>true</code></td><td>The bridge sends audio back on the same socket</td></tr>
+<tr><td><code>audioTrack</code></td><td><code>inbound</code></td><td>Only the caller's audio; <code>both</code> is rejected with bidirectional streams</td></tr>
+<tr><td><code>keepCallAlive</code></td><td><code>true</code></td><td>Keeps the call up after the XML ends</td></tr>
+<tr><td><code>contentType</code></td><td><code>audio/x-mulaw;rate=8000</code></td><td>Telephone audio, no resampling on the Vobiz leg</td></tr>
+<tr><td>URL path</td><td><code>/media/YOUR_SECRET</code></td><td>Only Vobiz, which was given this URL, can open the socket</td></tr>
+</table></div>
+
+<h2 id="security">Security</h2>
+<p>An accepted media socket opens billed Gemini and Fish Audio sessions, so protect it.</p>
+<ul>
+  <li>Set <code>STREAM_SECRET</code> (letters and digits). The bridge checks it in the WebSocket path before accepting the socket.</li>
+  <li>Keep API keys in <code>.env</code> or your host's secret store; never commit them. <code>.env</code> is in <code>.gitignore</code>.</li>
+  <li>Set <code>MAX_CALLS</code> below your providers' concurrency limits.</li>
+  <li>The <code>/hangup</code> webhook only logs. Verify the Vobiz webhook signature before you act on it.</li>
+</ul>
+
+<h2 id="config">Configuration reference</h2>
+<div class="table-wrap"><table>
+<tr><th>Variable</th><th>Required</th><th>Default</th><th>Description</th></tr>
+<tr><td><code>FISH_API_KEY</code></td><td>Yes</td><td></td><td>Fish Audio API key</td></tr>
+<tr><td><code>GEMINI_API_KEY</code></td><td>Yes</td><td></td><td>Gemini Live API key</td></tr>
+<tr><td><code>PUBLIC_HOSTNAME</code></td><td>Yes</td><td></td><td>Public host Vobiz reaches, bare hostname</td></tr>
+<tr><td><code>STREAM_SECRET</code></td><td>Recommended</td><td>unset</td><td>Secret in the media socket path</td></tr>
+<tr><td><code>LIVE_MODEL</code></td><td>No</td><td><code>gemini-3.8-live</code></td><td>Gemini Live model</td></tr>
+<tr><td><code>SYSTEM_PROMPT</code></td><td>No</td><td>short phone prompt</td><td>Agent instructions</td></tr>
+<tr><td><code>GREETING</code></td><td>No</td><td>English greeting</td><td>First thing the caller hears</td></tr>
+<tr><td><code>LANGUAGE</code></td><td>No</td><td><code>English</code></td><td>Language spoken until the caller clearly speaks another</td></tr>
+<tr><td><code>SILENCE_MS</code></td><td>No</td><td><code>500</code></td><td>Caller pause that ends the turn</td></tr>
+<tr><td><code>BARGE_IN_MS</code></td><td>No</td><td><code>300</code></td><td>Caller speech that interrupts the agent</td></tr>
+<tr><td><code>FISH_MODEL</code></td><td>No</td><td><code>s2.1-pro</code></td><td>Fish Audio model; <code>s2.1-pro-free</code> needs no credit</td></tr>
+<tr><td><code>FISH_VOICE_ID</code></td><td>No</td><td>empty</td><td>Fish Audio <code>reference_id</code>; empty uses the default voice</td></tr>
+<tr><td><code>FISH_LATENCY</code></td><td>No</td><td><code>balanced</code></td><td><code>low</code>, <code>balanced</code> or <code>normal</code> (quality)</td></tr>
+<tr><td><code>FISH_MIN_CHUNK</code></td><td>No</td><td><code>10</code></td><td>Characters Fish Audio buffers before it starts speaking</td></tr>
+<tr><td><code>FISH_FLUSH_AFTER</code></td><td>No</td><td><code>40</code></td><td>One flush after this many characters so a long reply starts speaking sooner; <code>0</code> turns it off</td></tr>
+<tr><td><code>FISH_SAMPLE_RATE</code></td><td>No</td><td><code>8000</code></td><td>PCM rate requested from Fish Audio; a multiple of 8000</td></tr>
+<tr><td><code>FISH_URL</code></td><td>No</td><td><code>wss://api.fish.audio/v1/tts/live</code></td><td>Fish Audio WebSocket endpoint</td></tr>
+<tr><td><code>HTTP_PORT</code> / <code>PORT</code></td><td>No</td><td><code>5050</code></td><td>Server port (<code>PORT</code> wins)</td></tr>
+<tr><td><code>BIND_HOST</code></td><td>No</td><td><code>127.0.0.1</code></td><td>Bind address</td></tr>
+<tr><td><code>MAX_CALLS</code></td><td>No</td><td><code>20</code></td><td>Concurrent calls; extra calls are refused</td></tr>
+<tr><td><code>VOBIZ_AUTH_ID</code>, <code>VOBIZ_AUTH_TOKEN</code>, <code>FROM_NUMBER</code>, <code>TO_NUMBER</code></td><td>Outbound only</td><td></td><td>Used by <code>call.py</code></td></tr>
+</table></div>
+
+<h2 id="troubleshooting">Troubleshooting</h2>
+<details><summary>The call hangs up immediately</summary><p><strong>Cause:</strong> <code>keepCallAlive</code> is missing, or <code>audioTrack="both"</code> is set. <strong>Fix:</strong> use the answer XML above exactly.</p></details>
+<details><summary>The agent does not hang up after goodbye</summary><p><strong>Cause:</strong> an old build without the <code>end_call</code> tool. <strong>Fix:</strong> update; the agent now says goodbye, Gemini calls <code>end_call</code>, and the bridge ends the call once the goodbye has played.</p></details>
+<details><summary>The agent answers in a different language</summary><p><strong>Cause:</strong> noise or a single foreign word was transcribed and the model followed it. <strong>Fix:</strong> set <code>LANGUAGE</code> and add a line to <code>SYSTEM_PROMPT</code> such as "Always answer in English or Hindi".</p></details>
+<details><summary>Noise or a cough stops the agent</summary><p><strong>Cause:</strong> the barge-in threshold is too low for this line. <strong>Fix:</strong> raise <code>BARGE_IN_MS</code> (300 to 400); check the noise floor and peak in the end-of-call log line.</p></details>
+<details><summary>Callers are cut off mid-sentence</summary><p><strong>Cause:</strong> the end-of-turn pause is too short. <strong>Fix:</strong> raise <code>SILENCE_MS</code> (500 to 600 or 700).</p></details>
+<details><summary>The agent starts speaking late</summary><p><strong>Cause:</strong> Fish Audio waits for about 50 characters before it speaks unless told otherwise. <strong>Fix:</strong> keep <code>FISH_MIN_CHUNK=10</code>, host the app near Vobiz, and read the <code>first audio sent</code> log line.</p></details>
+
+<h2 id="next">Next steps</h2>
+<div class="cards">
+  <a class="card" href="#top"><strong>Vobiz &lt;Stream&gt;</strong><span>Stream call audio over a WebSocket</span></a>
+  <a class="card" href="#top"><strong>Voice applications</strong><span>Answer and hangup URLs for a number</span></a>
+  <a class="card" href="https://github.com/vobiz-ai/Vobiz-Fish-Audio-Voice-Agent" target="_blank" rel="noopener"><strong>Source code</strong><span>Vobiz-Fish-Audio-Voice-Agent on GitHub</span></a>
+  <a class="card" href="https://docs.fish.audio" target="_blank" rel="noopener"><strong>Fish Audio docs</strong><span>Models, voices and the WebSocket API</span></a>
+</div>
+
+<div class="foot">
+  <div class="feedback">Was this page helpful? <button type="button" class="theme">Yes</button> <button type="button" class="theme">No</button></div>
+  <div class="pager"><a href="#top">&larr; Ultravox</a><a href="#top">WebSockets &rarr;</a></div>
+</div>
+
+  </article></main>
+  <aside class="toc" aria-label="On this page"><div class="toc-title">On this page</div><ul>
+    <li><a href="#intro">Introduction</a></li><li><a href="#video">Watch it work</a></li><li><a href="#build">What you'll build</a></li>
+    <li><a href="#how">How it works</a></li><li><a href="#audio">Audio and connection</a></li><li><a href="#requirements">Requirements</a></li>
+    <li><a href="#step1">Step 1: Configure</a></li><li><a href="#step2">Step 2: Run it</a></li><li><a href="#step3">Step 3: Place a call</a></li>
+    <li><a href="#see">What you'll see</a></li><li><a href="#xml">The answer XML</a></li><li><a href="#security">Security</a></li>
+    <li><a href="#config">Configuration</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next">Next steps</a></li>
+  </ul></aside>
+</div>
+<script>
+(function () {
+  var root = document.documentElement, btn = document.getElementById('theme');
+  try { var t = localStorage.getItem('vobiz-theme'); if (t) root.setAttribute('data-theme', t); } catch (e) {}
+  btn.addEventListener('click', function () {
+    var dark = root.getAttribute('data-theme') === 'dark' || (!root.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches);
+    var next = dark ? 'light' : 'dark'; root.setAttribute('data-theme', next);
+    try { localStorage.setItem('vobiz-theme', next); } catch (e) {}
+  });
+  document.querySelectorAll('.copy').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var code = b.closest('.codeblock').querySelector('code').innerText;
+      if (navigator.clipboard) navigator.clipboard.writeText(code).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); });
+    });
+  });
+  document.getElementById('copypage').addEventListener('click', function (e) {
+    var b = e.currentTarget, txt = document.querySelector('article').innerText;
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy page'; }, 1500); });
+  });
+})();
+</script>
