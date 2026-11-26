@@ -21,6 +21,6 @@ own latency: median under 1.5 s, worst under 2.5 s over 30+ turns.
 |---|---|---|---|---|---|---|
 | 1 | 2026-11-26 | sess_92746e71... (60 s, inbound) | 4.5 / 4.78% | 1600 (worst 2580, 5 replies) | none reported (lines 1-4 judged by the caller, not measured) | Caller: talking over the greeting stopped it; it waited through a mid-sentence pause. 4 replies to a bakery-name request, agent said goodbye and hung up. Greeting timing not measured. Choppy audio not yet asked. |
 | 2 | 2026-11-26 | b2c3e02d... (61 s, outbound) | 4.5 / 7.37% | 1340 (worst 2240, 8 replies) | none reported (lines 5-7 judged by the caller, not measured) | Caller: kept talking through the cough/tap and asked to repeat the mumble. Agent stopped mid-sentence when the caller spoke, answered "I don't know" instead of guessing about buying a number, said "I'll wait" twice, hung up after bye. An extra outbound call (f5f9742c..., user_hangup) included a Hinglish phrase it understood as "speak with a person". Interruption speed not measured. |
-| 3 | | | | | | |
+| 3 | 2026-11-26 | sess_a52b79cd... (72 s, inbound) | 4.5 / 4.14% | 1040 (worst 1220, 6 replies) | line 8 (replied in English to Hindi) | Hindi heard correctly in Devanagari, but both replies were English because the agent's speaking language was `en`. Line 10 passed: phone number, date and name read back correctly (916398914102, 26 Nov 2026, Tanishka). Agent switched to `hi` + a follow-the-caller prompt (published v2); Hindi/Hinglish needs a re-test. |
 | 4 | | | | | | |
 | 5 | | | | | | |

@@ -38,6 +38,9 @@ Verified 2026-11-26 on a Vobiz sub-account with an India number. Secrets stay in
 - Cold transfer to a human needs the carrier to honour SIP REFER; warm transfer needs the termination set.
 - Not yet verified: TLS/SRTP, DTMF, transfer.
 
+- A Fish agent converses in **one** configured language per session (`voice.speaking_language`). With `en` it
+  understood Hindi but answered in English. Use `hi` plus a prompt that follows the caller's language.
+
 ## Test results
 
 **Outbound, 2026-11-26** (Fish agent -> Vobiz outbound trunk -> a mobile in India; one 51 s call):
