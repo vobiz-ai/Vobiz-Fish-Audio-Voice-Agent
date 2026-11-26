@@ -1,7 +1,7 @@
 <header class="topbar">
   <div class="topbar-inner">
     <div class="toprow">
-      <a class="logo" href="#top"><span class="logo-mark">V</span>vobiz<small>Docs</small></a>
+      <a class="logo" href="#top" aria-label="Vobiz docs"><img class="vlogo light-only" src="images/vobiz-logo-light.svg" alt="Vobiz" height="24"><img class="vlogo dark-only" src="images/vobiz-logo-dark.svg" alt="Vobiz" height="24"><small>Docs</small></a>
       <div class="top-actions">
         <button class="theme" type="button" id="theme">Theme</button>
         <a class="btn-dash" href="https://console.vobiz.ai" target="_blank" rel="noopener">Dashboard</a>
@@ -33,11 +33,17 @@
 </h1>
 <p class="lead">Answer and place real phone calls with an agent that listens with Gemini Live and speaks with Fish Audio, over one Vobiz media WebSocket. Callers can interrupt it at any time, and background noise does not cut it off.</p>
 
+<div class="lockup" aria-label="Vobiz and Fish Audio">
+  <img class="vlogo light-only" src="images/vobiz-logo-light.svg" alt="Vobiz" height="30"><img class="vlogo dark-only" src="images/vobiz-logo-dark.svg" alt="Vobiz" height="30">
+  <span class="times">&times;</span>
+  <span class="partner"><img src="images/fish-audio-logo.png" alt="" width="30" height="30"><strong>Fish Audio</strong></span>
+</div>
+
 <h2 id="intro">Introduction</h2>
 <p><a href="https://fish.audio" target="_blank" rel="noopener">Fish Audio</a> makes text-to-speech models and a voice library that speak in many languages and clone voices from short samples. This integration lets you put a Fish Audio voice on a Vobiz phone number: the caller's audio goes to Gemini Live, which hears them and writes the reply, and Fish Audio speaks it back on the call.</p>
 
 <h2 id="video">Watch it work</h2>
-<div class="video" role="img" aria-label="Video placeholder"><div><div class="vmark">vobiz &times; Fish Audio</div><div class="vsoon">Video coming soon</div></div></div>
+<div class="video" role="img" aria-label="Video placeholder"><div><div class="vmark">Vobiz &times; Fish Audio</div><div class="vsoon">Video coming soon</div></div></div>
 <p class="caption">A real call to a Vobiz number answered by the Fish Audio voice agent, including an interruption and a second language.</p>
 
 <h2 id="build">What you'll build</h2>
@@ -79,6 +85,8 @@
   <li>A public HTTPS URL for the app. For development use a tunnel such as <code>cloudflared tunnel --url http://127.0.0.1:5050</code>.</li>
 </ul>
 
+<figure><img src="images/fish-api-keys.png" alt="The Fish Audio dashboard API Keys page with one active key"><figcaption>Create the key on the Fish Audio <strong>API Keys</strong> page.</figcaption></figure>
+
 <h2 id="step1">Step 1: Configure</h2>
 <div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>git clone https://github.com/vobiz-ai/Vobiz-Fish-Audio-Voice-Agent.git
 cd Vobiz-Fish-Audio-Voice-Agent
@@ -104,6 +112,7 @@ PUBLIC_HOSTNAME=your-tunnel-host.example.com          # no https://</code></pre>
   <li>Attach your Vobiz number to the application. If it is linked to a SIP trunk or another application, detach it first.</li>
   <li>Call the number from any phone.</li>
 </ol>
+<figure class="narrow"><img src="images/vobiz-application.png" alt="A Vobiz Voice Application with its answer and hangup URLs and one attached number"><figcaption>The finished application: answer and hangup URLs set, one number attached.</figcaption></figure>
 <h3 id="outbound">Outbound</h3>
 <p>Add <code>VOBIZ_AUTH_ID</code>, <code>VOBIZ_AUTH_TOKEN</code> and <code>FROM_NUMBER</code> (a number your account owns) to <code>.env</code>, then:</p>
 <div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>python call.py --to +91XXXXXXXXXX

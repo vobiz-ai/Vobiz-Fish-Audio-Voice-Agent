@@ -9,6 +9,17 @@ here = Path(__file__).parent
 svg = (here / "architecture.svg").read_text(encoding="utf-8")
 body = (here / "page.body.html").read_text(encoding="utf-8").replace("<!--SVG-->", svg)
 
+import base64, mimetypes, re
+
+
+def embed(m):
+    f = here / "images" / m.group(1)
+    mime = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+    return f'src="data:{mime};base64,{base64.b64encode(f.read_bytes()).decode()}"'
+
+
+body = re.sub(r'src="images/([^"]+)"', embed, body)  # one self-contained file
+
 css = """
 :root { --primary:#E83C00; --primary-dark:#c93400; --bg:#fff; --bg-soft:#f8f8f9; --ink:#0b0c0e; --text:#3f4147;
   --muted:#6b6f78; --line:#ececef; --line-strong:#dedfe3; --code-bg:#f6f6f7; --code-ink:#24262b;
@@ -69,6 +80,18 @@ pre code { background:none; border:0; padding:0; font-size:inherit; overflow-wra
 table { border-collapse:collapse; width:100%; font-size:13.5px; line-height:1.55; }
 th, td { text-align:left; padding:9px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
 th { color:var(--ink); font-weight:600; background:var(--bg-soft); } tr:last-child td { border-bottom:0; }
+.vlogo { display:block; width:auto; }
+.logo .vlogo { height:24px; }
+.dark-only { display:none; }
+:root[data-theme="dark"] .light-only { display:none; } :root[data-theme="dark"] .dark-only { display:block; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .light-only { display:none; } :root:not([data-theme="light"]) .dark-only { display:block; } }
+.lockup { display:flex; align-items:center; gap:16px; margin:6px 0 4px; flex-wrap:wrap; }
+.lockup .times { color:var(--muted); font-size:22px; }
+.partner { display:flex; align-items:center; gap:10px; font-size:20px; color:var(--ink); }
+.partner img { border-radius:50%; }
+figure { margin:18px 0; } figure img { width:100%; height:auto; border:1px solid var(--line-strong); border-radius:12px; display:block; }
+figure.narrow img { max-width:420px; }
+figcaption { color:var(--muted); font-size:13.5px; margin-top:8px; }
 .diagram { margin:18px 0; border:1px solid var(--line-strong); border-radius:12px; padding:14px; background:var(--bg-soft); overflow-x:auto; }
 .diagram svg { width:100%; min-width:640px; height:auto; display:block; }
 .video { aspect-ratio:16/9; border:1px solid var(--line-strong); border-radius:12px; background:linear-gradient(135deg, var(--ink), color-mix(in srgb, var(--primary) 55%, var(--ink))); display:grid; place-items:center; text-align:center; color:#fff; }
