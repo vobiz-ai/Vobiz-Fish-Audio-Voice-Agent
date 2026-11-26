@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 .pytest_cache/
 out/
+fish-audio-vobiz-integration-docs-preview.html

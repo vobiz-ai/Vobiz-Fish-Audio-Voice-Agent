@@ -4,7 +4,7 @@ A real-time phone agent on a [Vobiz](https://vobiz.ai) number. **Gemini Live** h
 decides when they have finished and writes the reply; **[Fish Audio](https://fish.audio)** speaks
 it. Callers can interrupt at any time; background noise does not cut the agent off.
 
-Docs page preview: [fish-audio-vobiz-integration-docs-preview.html](fish-audio-vobiz-integration-docs-preview.html) ·
+Docs page source: [docs/page.body.html](docs/page.body.html) (build the preview with `python docs/build_page.py`) ·
 Architecture: [docs/architecture.svg](docs/architecture.svg)
 
 | | |
