@@ -216,6 +216,7 @@ curl -X POST "$BASE/numbers/%2B91XXXXXXXXXX/assign" "${H[@]}" -d '{"trunk_group_
   <li>In Fish Audio, give the imported number that domain as its termination, with the credential. Fish Audio's outbound traffic has no fixed IPs, so a credential is required.</li>
   <li>Place the call.</li>
 </ol>
+<figure class="narrow"><img src="images/vobiz-outbound-trunk.png" alt="A Vobiz outbound trunk showing its SIP domain and the SIP credential it authenticates with"><figcaption>The outbound trunk: copy its SIP domain into Fish Audio as the termination host.</figcaption></figure>
 <div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>curl --request PUT https://api.fish.audio/v1/agent/phone-numbers/$NUMBER_ID/sip-config \
   --header "Authorization: Bearer $FISH_API_KEY" --header "Content-Type: application/json" \
   --data '{"inbound_allowed_addresses": ["VOBIZ_SIP_IP_1", "VOBIZ_SIP_IP_2"],
