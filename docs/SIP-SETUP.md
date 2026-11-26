@@ -47,4 +47,9 @@ PCMU (G.711), MOS 4.5, jitter 0, **packet loss 5.48%**, normal clearing, trunk =
 Fish's session log has no per-turn latency, so caller-stops -> agent-speaks still has to be timed
 from the recording (one audio track per speaker is available at `GET /v1/agent/sessions/{id}/recording`).
 
-Not yet tested: inbound call to the imported number, Hindi, speakerphone, noisy place, DTMF, transfer.
+**Inbound, 2026-11-26** (mobile -> Vobiz number -> inbound trunk -> Fish agent; one 26 s call): after the
+origination URI fix the call connected, the agent greeted and answered, and ended the call after "bye"
+(Fish `agent_hangup`). Vobiz call record: `sip-trunking`, MOS 4.5, **packet loss 14.97%**, normal clearing.
+Fish stored the session and a two-track recording.
+
+Not yet tested: Hindi, speakerphone, noisy place, a longer call, DTMF, transfer, latency measurement.
