@@ -280,6 +280,23 @@ threshold and peak level, for tuning `BARGE_IN_MS`.
 
 ---
 
+## Models chosen (measured 2026-11-26)
+
+Listed from the keys' own model lists, not from docs. One run set each, from a dev machine.
+
+| Job | Model | Measured | Why |
+|---|---|---|---|
+| Hears + writes (Gemini Live) | `gemini-3.8-live` | audio end -> first reply text 1050-1074 ms | Fastest Live model the key can use |
+| | `gemini-3.1-flash-live-preview` | 1131-1218 ms | Older, slower |
+| | `gemini-2.5-flash-native-audio-latest` | 2288-2518 ms | Much slower |
+| | `gemini-3.8-live-extended-thinking` | not usable as is (needs a thinking level) | Thinking adds latency by design |
+| | `genie-4` | quota error on this key | Not tested |
+| Speaks (Fish Audio) | `s2.1-pro` (**used**) | first audio 313-344 ms | Latest; Fish recommends it for production |
+| | `s2-pro` | 312 ms | Previous generation |
+| | `drama-3` | 203-234 ms | Faster, but Fish does not document it for phone agents; quality not judged |
+
+`s1` is deprecated and retires 2026-12-31. Re-run this check when either provider ships a new model.
+
 ## Status
 
 Streaming bridge, playbook pattern B (a realtime model hears and writes, Fish Audio speaks). Unit and flow tests pass.
