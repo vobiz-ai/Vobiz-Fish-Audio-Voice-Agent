@@ -31,7 +31,7 @@
   <span>Fish Audio + Vobiz | AI Voice Agent on Real Phone Numbers</span>
   <button class="copy-page" type="button" id="copypage">Copy page</button>
 </h1>
-<p class="lead">Answer and place real phone calls with an agent that listens with Gemini Live and speaks with Fish Audio, over one Vobiz media WebSocket. Callers can interrupt it at any time, and background noise does not cut it off.</p>
+<p class="lead">Answer and place real phone calls with an agent that listens with Gemini Live and speaks with Fish Audio, over one Vobiz media WebSocket. Callers can interrupt it at any time, and background noise does not cut it off. Prefer not to host anything? <a href="#sip">Connect a Vobiz SIP trunk to Fish Audio's own agent platform</a> instead.</p>
 
 <div class="lockup" aria-label="Vobiz and Fish Audio">
   <img class="vlogo light-only" src="images/vobiz-logo-light.svg" alt="Vobiz" height="30"><img class="vlogo dark-only" src="images/vobiz-logo-dark.svg" alt="Vobiz" height="30">
@@ -161,6 +161,80 @@ INFO app: hangup: duration=27 cause=NORMAL_CLEARING</code></pre></div>
 <tr><td>URL path</td><td><code>/media/YOUR_SECRET</code></td><td>Only Vobiz, which was given this URL, can open the socket</td></tr>
 </table></div>
 
+<h2 id="sip">Option 2: SIP trunk to Fish Audio's agent platform</h2>
+<p>Fish Audio also runs voice agents itself. In this route a Vobiz SIP trunk delivers the call to Fish Audio's platform, which answers with its own speech and language models. You write no bridge code and run no server. Choose this when you want Fish Audio to host the whole agent; choose the streaming bridge above when you want your own language model, prompt logic and call handling.</p>
+<div class="table-wrap"><table>
+<tr><th></th><th>Streaming bridge (above)</th><th>SIP to Fish Audio agents</th></tr>
+<tr><td>Who runs the agent</td><td>Your app, with Gemini Live and Fish Audio TTS</td><td>Fish Audio's platform</td></tr>
+<tr><td>Vobiz connection</td><td>Voice Application + <code>&lt;Stream&gt;</code></td><td>Inbound and outbound SIP trunks</td></tr>
+<tr><td>You host</td><td>The bridge (public HTTPS URL)</td><td>Nothing</td></tr>
+<tr><td>Language</td><td>Follows the caller</td><td>One configured language per session</td></tr>
+</table></div>
+
+<h3 id="sip-step1">Step 1: Create and publish a Fish Audio agent</h3>
+<p>In the Fish Audio console open <strong>Agents</strong> and create an agent, or use the API. Sessions only run <em>published</em> configuration.</p>
+<div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>curl --request POST https://api.fish.audio/v1/agent/agents \
+  --header "Authorization: Bearer $FISH_API_KEY" --header "Content-Type: application/json" \
+  --data '{"name": "Vobiz SIP demo", "config": {
+    "prompt": {"system_prompt": "You are a friendly phone assistant. Answer in one or two short sentences.",
+               "first_message_mode": "fixed", "first_message": "Hello, how can I help?"},
+    "voice": {"voice_id": "YOUR_VOICE_ID", "speaking_language": "en"}}}'
+
+curl --request POST https://api.fish.audio/v1/agent/agents/$AGENT_ID/publish \
+  --header "Authorization: Bearer $FISH_API_KEY"</code></pre></div>
+<div class="callout note"><div>A Fish Audio agent converses in <strong>one</strong> language per session (<code>voice.speaking_language</code>). It understands other languages, but answers in the configured one. Pick the language your callers use.</div></div>
+
+<h3 id="sip-step2">Step 2: Create the inbound trunk in Vobiz</h3>
+<ol>
+  <li>Add an <strong>origination URI</strong> that points at Fish Audio's SIP endpoint, as a bare host and port with no <code>sip:</code> prefix: <code>1pv316az391.sip.livekit.cloud:5060</code> (transport TCP).</li>
+  <li>Create an <strong>inbound trunk</strong> and set that URI as its primary origination URI.</li>
+  <li>Link your Vobiz number to the trunk. Detach it from any voice application first.</li>
+</ol>
+<div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>BASE=https://api.vobiz.ai/api/v1/Account/$VOBIZ_AUTH_ID
+H=(-H "X-Auth-ID: $VOBIZ_AUTH_ID" -H "X-Auth-Token: $VOBIZ_AUTH_TOKEN" -H "Content-Type: application/json")
+
+curl -X POST "$BASE/origination-uris" "${H[@]}" \
+  -d '{"description":"fish-audio","uri":"1pv316az391.sip.livekit.cloud:5060","priority":1}'
+
+curl -X POST "$BASE/trunks" "${H[@]}" \
+  -d '{"name":"fish-audio-inbound","trunk_direction":"inbound","transport":"tcp","primary_uri_uuid":"URI_ID"}'
+
+curl -X POST "$BASE/numbers/%2B91XXXXXXXXXX/assign" "${H[@]}" -d '{"trunk_group_id":"TRUNK_ID"}'</code></pre></div>
+<div class="callout warn"><div><strong>Use a bare host in the URI.</strong> With a <code>sip:</code> prefix Vobiz refused inbound calls with SIP 404 before sending anything to Fish Audio. Create the URI with the fields <code>uri</code> and <code>description</code>, then read it back and check the saved <code>uri</code> is not empty.</div></div>
+
+<h3 id="sip-step3">Step 3: Import the number into Fish Audio</h3>
+<p>On the Fish Audio workspace <strong>Phone numbers</strong> page choose <strong>Import number</strong>, or call the API. Fish Audio must know the calls really come from your trunk. Vobiz does not answer digest challenges on origination, so authenticate by source address: allow the Vobiz SIP signalling IPs from the <a href="https://www.vobiz.ai/docs/concepts/ip-whitelisting" target="_blank" rel="noopener">IP allowlist</a>.</p>
+<div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>curl --request POST https://api.fish.audio/v1/agent/phone-numbers \
+  --header "Authorization: Bearer $FISH_API_KEY" --header "Content-Type: application/json" \
+  --data '{"provider": "sip", "phone_number": "+91XXXXXXXXXX", "agent_id": "'$AGENT_ID'",
+           "inbound_allowed_addresses": ["VOBIZ_SIP_IP_1", "VOBIZ_SIP_IP_2"]}'</code></pre></div>
+<p>Call the number. The agent greets you.</p>
+
+<h3 id="sip-step4">Step 4: Place outbound calls (optional)</h3>
+<ol>
+  <li>In Vobiz create a <strong>SIP credential</strong> (username, and a password of 5 to 20 characters with a special character) and an <strong>outbound trunk</strong> that uses it. Copy the trunk's SIP domain (<code>&lt;id&gt;.sip.vobiz.ai</code>).</li>
+  <li>In Fish Audio, give the imported number that domain as its termination, with the credential. Fish Audio's outbound traffic has no fixed IPs, so a credential is required.</li>
+  <li>Place the call.</li>
+</ol>
+<div class="codeblock"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>curl --request PUT https://api.fish.audio/v1/agent/phone-numbers/$NUMBER_ID/sip-config \
+  --header "Authorization: Bearer $FISH_API_KEY" --header "Content-Type: application/json" \
+  --data '{"inbound_allowed_addresses": ["VOBIZ_SIP_IP_1", "VOBIZ_SIP_IP_2"],
+           "termination_uri": "TRUNK_ID.sip.vobiz.ai", "termination_transport": "udp",
+           "termination_auth_username": "YOUR_USER", "termination_auth_password": "YOUR_PASSWORD"}'
+
+python sip_call.py --to +91XXXXXXXXXX     # billed, rings a real phone</code></pre></div>
+
+<h3 id="sip-settings">Trunk settings</h3>
+<div class="table-wrap"><table>
+<tr><th>Setting</th><th>Value</th><th>Why</th></tr>
+<tr><td>Origination URI</td><td><code>1pv316az391.sip.livekit.cloud:5060</code>, TCP</td><td>Fish Audio's SIP endpoint; no <code>sip:</code> prefix</td></tr>
+<tr><td>Inbound trunk direction</td><td><code>inbound</code></td><td>Routes calls to your number to Fish Audio</td></tr>
+<tr><td>Fish Audio inbound authentication</td><td>Allowed source addresses (Vobiz SIP IPs)</td><td>Vobiz does not answer digest challenges on origination</td></tr>
+<tr><td>Outbound trunk authentication</td><td>SIP credential</td><td>Fish Audio's outbound traffic has no fixed IPs</td></tr>
+<tr><td>Audio</td><td>G.711 (PCMU)</td><td>Standard telephone audio</td></tr>
+</table></div>
+<div class="callout note"><div><strong>Silent callers.</strong> A Fish Audio agent does not hang up on a caller who goes quiet; the call lasts until the agent's <code>conversation.max_duration_seconds</code> (default 1800). Lower it for phone agents, and run <code>python sip_watchdog.py</code> to end calls that have been silent for <code>SILENCE_END_S</code> seconds.</div></div>
+
 <h2 id="security">Security</h2>
 <p>An accepted media socket opens billed Gemini and Fish Audio sessions, so protect it.</p>
 <ul>
@@ -192,6 +266,8 @@ INFO app: hangup: duration=27 cause=NORMAL_CLEARING</code></pre></div>
 <tr><td><code>FISH_LATENCY</code></td><td>No</td><td><code>balanced</code></td><td><code>low</code>, <code>balanced</code> or <code>normal</code> (quality)</td></tr>
 <tr><td><code>FISH_MIN_CHUNK</code></td><td>No</td><td><code>10</code></td><td>Characters Fish Audio buffers before it starts speaking</td></tr>
 <tr><td><code>FISH_FLUSH_AFTER</code></td><td>No</td><td><code>40</code></td><td>One flush after this many characters so a long reply starts speaking sooner; <code>0</code> turns it off</td></tr>
+<tr><td><code>FISH_AGENT_ID</code>, <code>FISH_SIP_PHONE_NUMBER_ID</code></td><td>SIP route only</td><td></td><td>Your Fish Audio agent and imported number, used by <code>sip_call.py</code> and <code>sip_watchdog.py</code></td></tr>
+<tr><td><code>SILENCE_END_S</code>, <code>WATCHDOG_POLL_S</code></td><td>No</td><td><code>25</code>, <code>3</code></td><td>SIP route: end a call whose last message is this old; how often to check</td></tr>
 <tr><td><code>FISH_SAMPLE_RATE</code></td><td>No</td><td><code>8000</code></td><td>PCM rate requested from Fish Audio; a multiple of 8000</td></tr>
 <tr><td><code>FISH_URL</code></td><td>No</td><td><code>wss://api.fish.audio/v1/tts/live</code></td><td>Fish Audio WebSocket endpoint</td></tr>
 <tr><td><code>HTTP_PORT</code> / <code>PORT</code></td><td>No</td><td><code>5050</code></td><td>Server port (<code>PORT</code> wins)</td></tr>
@@ -207,6 +283,10 @@ INFO app: hangup: duration=27 cause=NORMAL_CLEARING</code></pre></div>
 <details><summary>Noise or a cough stops the agent</summary><p><strong>Cause:</strong> the barge-in threshold is too low for this line. <strong>Fix:</strong> raise <code>BARGE_IN_MS</code> (300 to 400); check the noise floor and peak in the end-of-call log line.</p></details>
 <details><summary>Callers are cut off mid-sentence</summary><p><strong>Cause:</strong> the end-of-turn pause is too short. <strong>Fix:</strong> raise <code>SILENCE_MS</code> (500 to 600 or 700).</p></details>
 <details><summary>The agent starts speaking late</summary><p><strong>Cause:</strong> Fish Audio waits for about 50 characters before it speaks unless told otherwise. <strong>Fix:</strong> keep <code>FISH_MIN_CHUNK=10</code>, host the app near Vobiz, and read the <code>first audio sent</code> log line.</p></details>
+
+<details><summary>SIP route: the call is refused with 404 and never reaches Fish Audio</summary><p><strong>Cause:</strong> the origination URI was saved with a <code>sip:</code> prefix, or saved empty. <strong>Fix:</strong> use the bare <code>host:port</code>, create it with the fields <code>uri</code> and <code>description</code>, and read it back to check it is not empty.</p></details>
+<details><summary>SIP route: the agent understands Hindi but answers in English</summary><p><strong>Cause:</strong> a Fish Audio agent answers in its configured <code>speaking_language</code>. <strong>Fix:</strong> set it to the language your callers use and publish the agent again.</p></details>
+<details><summary>SIP route: a silent caller keeps the line open</summary><p><strong>Cause:</strong> Fish Audio agents have no idle timeout. <strong>Fix:</strong> lower <code>conversation.max_duration_seconds</code> and run <code>sip_watchdog.py</code>.</p></details>
 
 <h2 id="next">Next steps</h2>
 <div class="cards">
@@ -226,7 +306,7 @@ INFO app: hangup: duration=27 cause=NORMAL_CLEARING</code></pre></div>
     <li><a href="#intro">Introduction</a></li><li><a href="#video">Watch it work</a></li><li><a href="#build">What you'll build</a></li>
     <li><a href="#how">How it works</a></li><li><a href="#audio">Audio and connection</a></li><li><a href="#requirements">Requirements</a></li>
     <li><a href="#step1">Step 1: Configure</a></li><li><a href="#step2">Step 2: Run it</a></li><li><a href="#step3">Step 3: Place a call</a></li>
-    <li><a href="#see">What you'll see</a></li><li><a href="#xml">The answer XML</a></li><li><a href="#security">Security</a></li>
+    <li><a href="#see">What you'll see</a></li><li><a href="#xml">The answer XML</a></li><li><a href="#sip">Option 2: SIP</a></li><li><a href="#security">Security</a></li>
     <li><a href="#config">Configuration</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next">Next steps</a></li>
   </ul></aside>
 </div>
