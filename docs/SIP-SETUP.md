@@ -41,6 +41,10 @@ Verified 2026-11-26 on a Vobiz sub-account with an India number. Secrets stay in
 - A Fish agent converses in **one** configured language per session (`voice.speaking_language`). With `en` it
   understood Hindi but answered in English. Use `hi` plus a prompt that follows the caller's language.
 
+- **Decision (2026-11-26):** the demo agent stays on `speaking_language: en` (published v3): about 1.4 s
+  replies, but Hindi callers get English replies. `hi` (v2) answers in Hindi but measured about 2.1 s in
+  two calls. A fair A/B (same script, 8+ turns per version) has not been run.
+
 ## Test results
 
 **Outbound, 2026-11-26** (Fish agent -> Vobiz outbound trunk -> a mobile in India; one 51 s call):
