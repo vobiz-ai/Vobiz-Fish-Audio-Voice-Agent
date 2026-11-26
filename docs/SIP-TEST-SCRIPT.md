@@ -34,3 +34,13 @@ English-speaking agent (v1, v3): 34 replies, median 1100 ms, 90th percentile 216
 Hindi-speaking agent (v2): 7 replies, median 2160 ms, worst 2700 ms.
 Targets: median under 1500 ms (met), worst under 2500 ms (not met: 2800 ms). These are estimates from audio
 energy on a shared two-track recording, not Fish's own timings, and the Hindi sample is small.
+
+## Line 14 re-test: silence (2026-11-26, session sess_d3628057..., 65 s, agent v3)
+
+**Failed.** After the greeting and one reply the caller stayed silent for about 40 seconds (from 22:10 to 22:50
+in the session log) and the agent said nothing: no "are you still there?" and no hang-up. It only
+spoke again when the caller said "Hello?". Fish's agent docs have no silence or idle setting; the only
+related control is `conversation.max_duration_seconds` (60-3600, default 1800). A silent caller would hold
+the line, and the billed session, for up to 30 minutes. Mitigation applied: the demo agent is capped at
+300 s (published v4). The streaming build (Gemini bridge) does handle this: it asks after `SILENCE_PROMPT_S`
+seconds, then says goodbye and hangs up. To report to Fish as a platform gap.

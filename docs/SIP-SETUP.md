@@ -36,6 +36,7 @@ Verified 2026-11-26 on a Vobiz sub-account with an India number. Secrets stay in
 - **A `sip:` prefix in the origination URI made Vobiz refuse inbound calls with SIP 404** (call record: `sip-trunking`, `send_refuse`, no `terminated_to`). Use the bare `host:port` the console form takes. A `;transport=tcp` suffix on the origination URI was not accepted; the default transport was TCP.
 - Fish's outbound traffic has no fixed IPs, so the Vobiz outbound trunk must use credentials, not an IP list.
 - Cold transfer to a human needs the carrier to honour SIP REFER; warm transfer needs the termination set.
+- Fish agents have no silence handling: a caller who goes quiet keeps the line open until `conversation.max_duration_seconds` (default 1800 s). The demo agent is capped at 300 s.
 - Not yet verified: TLS/SRTP, DTMF, transfer.
 
 - A Fish agent converses in **one** configured language per session (`voice.speaking_language`). With `en` it
