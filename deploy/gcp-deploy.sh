@@ -21,16 +21,17 @@ gcloud compute firewall-rules describe allow-web-vobiz-fish >/dev/null 2>&1 || \
 gcloud compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1 || \
   gcloud compute instances create "$VM" --zone "$ZONE" --machine-type e2-small --address "$IP_NAME" \
     --image-family debian-12 --image-project debian-cloud --tags vobiz-fish-agent \
-    --metadata startup-script='#!/bin/bash
-command -v docker >/dev/null || (apt-get update && apt-get install -y docker.io docker-compose-v2 && systemctl enable --now docker)'
 
-echo "waiting for Docker on the VM..."
-for i in $(seq 1 40); do gcloud compute ssh "$VM" --zone "$ZONE" --command 'docker --version && docker compose version' 2>/dev/null && break; sleep 10; done
+
+SSH=(--zone "$ZONE" --project "$PROJECT" --quiet --strict-host-key-checking=no)
+echo "waiting for the VM to accept ssh..."
+for i in $(seq 1 30); do gcloud compute ssh "$VM" "${SSH[@]}" --command 'true' >/dev/null 2>&1 && break; sleep 10; done
+gcloud compute ssh "$VM" "${SSH[@]}" --command 'command -v docker >/dev/null || (curl -fsSL https://get.docker.com | sudo sh); sudo docker compose version'
 
 # Send the source and the .env (never committed) to the VM.
 TMP=$(mktemp -d); git ls-files | tar -czf "$TMP/src.tgz" -T -
 grep -v '^PUBLIC_HOSTNAME=' .env > "$TMP/.env"; echo "PUBLIC_HOSTNAME=$HOST" >> "$TMP/.env"
-gcloud compute scp "$TMP/src.tgz" "$TMP/.env" "$VM":~ --zone "$ZONE"
+gcloud compute scp "$TMP/src.tgz" "$TMP/.env" "$VM": "${SSH[@]}"
 gcloud compute ssh "$VM" --zone "$ZONE" --command \
   'mkdir -p app && tar -xzf src.tgz -C app && mv .env app/.env && chmod 600 app/.env && cd app && sudo docker compose -f deploy/docker-compose.yml --env-file .env up -d --build'
 

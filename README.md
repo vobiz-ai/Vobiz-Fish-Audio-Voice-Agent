@@ -94,6 +94,13 @@ to agent speaks was median 1.34 s, 90th percentile 2.18 s, worst 2.8 s; Hindi mo
 median 2.16 s) and a Fish agent converses in one configured language. Packet loss on the Vobiz leg was
 4-15%; transfer and the silence re-prompt are not verified there.
 
+## Deploy (Google Cloud, Mumbai)
+
+`gcloud auth login`, then `PROJECT=<project> bash deploy/gcp-deploy.sh`. It creates a static IP and a small
+VM in `asia-south1`, installs Docker, copies the source and your `.env` (never committed), and runs the
+app behind Caddy with automatic HTTPS on `<ip>.sslip.io`. Then point the Vobiz application's Answer/Hangup
+URLs at that host. Update later by re-running the script.
+
 ## Testing and layout
 
 `pip install -r requirements-dev.txt && pytest` runs whole calls against a fake Vobiz, Gemini and
