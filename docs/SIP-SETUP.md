@@ -18,7 +18,7 @@ Verified 2026-11-26 on a Vobiz sub-account with an India number. Secrets stay in
 
 ## 2. Vobiz: inbound trunk
 
-1. Origination URI pointing at Fish: `sip:1pv316az391.sip.livekit.cloud:5060` (transport TCP).
+1. Origination URI pointing at Fish, as a **bare host** `1pv316az391.sip.livekit.cloud:5060` (no `sip:`; transport TCP).
 2. Inbound trunk with that URI as `primary_uri_uuid`; assign the number to it
    (`POST /Account/{auth_id}/numbers/%2B91…/assign` with `trunk_group_id`).
 3. Call the number.
@@ -33,7 +33,7 @@ Verified 2026-11-26 on a Vobiz sub-account with an India number. Secrets stay in
 
 - **Create-origination-URI field names:** the live API stored an empty URI when sent the documented
   `sip_uri` / `name`; it stored it when sent `uri` / `description`. Check the saved `uri` after creating.
-- A `;transport=tcp` suffix on the origination URI was not accepted; the default transport was TCP.
+- **A `sip:` prefix in the origination URI made Vobiz refuse inbound calls with SIP 404** (call record: `sip-trunking`, `send_refuse`, no `terminated_to`). Use the bare `host:port` the console form takes. A `;transport=tcp` suffix on the origination URI was not accepted; the default transport was TCP.
 - Fish's outbound traffic has no fixed IPs, so the Vobiz outbound trunk must use credentials, not an IP list.
 - Cold transfer to a human needs the carrier to honour SIP REFER; warm transfer needs the termination set.
 - Not yet verified: TLS/SRTP, DTMF, transfer.
