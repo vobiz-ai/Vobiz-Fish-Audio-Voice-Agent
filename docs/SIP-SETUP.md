@@ -37,3 +37,14 @@ Verified 2026-11-26 on a Vobiz sub-account with an India number. Secrets stay in
 - Fish's outbound traffic has no fixed IPs, so the Vobiz outbound trunk must use credentials, not an IP list.
 - Cold transfer to a human needs the carrier to honour SIP REFER; warm transfer needs the termination set.
 - Not yet verified: TLS/SRTP, DTMF, transfer.
+
+## Test results
+
+**Outbound, 2026-11-26** (Fish agent -> Vobiz outbound trunk -> a mobile in India; one 51 s call):
+connected and answered; the agent greeted, held a 5-turn conversation, declined to invent weather
+data (guardrail), and hung up itself after goodbye (`end_reason: agent_hangup`). Vobiz call record:
+PCMU (G.711), MOS 4.5, jitter 0, **packet loss 5.48%**, normal clearing, trunk = the outbound trunk.
+Fish's session log has no per-turn latency, so caller-stops -> agent-speaks still has to be timed
+from the recording (one audio track per speaker is available at `GET /v1/agent/sessions/{id}/recording`).
+
+Not yet tested: inbound call to the imported number, Hindi, speakerphone, noisy place, DTMF, transfer.
