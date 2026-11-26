@@ -1,0 +1,23 @@
+# App + Caddy (automatic HTTPS, WebSocket-safe) on one VM. Run from the repo root:
+#   docker compose -f deploy/docker-compose.yml up -d --build
+services:
+  app:
+    build: ..
+    env_file: ../.env
+    environment:
+      PORT: "8080"
+      BIND_HOST: "0.0.0.0"
+    restart: unless-stopped
+    expose: ["8080"]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app]
+volumes:
+  caddy_data:

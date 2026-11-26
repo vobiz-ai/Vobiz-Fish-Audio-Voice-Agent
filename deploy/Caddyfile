@@ -1,0 +1,4 @@
+# TLS certificate is fetched automatically for {$PUBLIC_HOSTNAME}. WebSockets (/media/...) pass through.
+{$PUBLIC_HOSTNAME} {
+	reverse_proxy app:8080
+}
