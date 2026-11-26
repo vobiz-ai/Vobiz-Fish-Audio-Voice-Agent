@@ -1,0 +1,39 @@
+# Fish Audio agent over a Vobiz SIP trunk (Part 1: SIP)
+
+In this route Fish Audio's Voice Agents platform runs the agent (its own speech and language
+models). Vobiz only carries the call over SIP. The Gemini bridge in this repo is **not** used.
+
+Verified 2026-11-26 on a Vobiz sub-account with an India number. Secrets stay in `.env`.
+
+## 1. Fish Audio: agent and imported number
+
+1. Create and publish an agent (console **Agents**, or `POST /v1/agent/agents` then `POST .../publish`).
+2. Import the Vobiz number: `POST /v1/agent/phone-numbers` with `provider: "sip"`, `phone_number`
+   (E.164), `agent_id`, and `inbound_allowed_addresses` set to Vobiz's SIP signalling IPs
+   (<https://www.vobiz.ai/docs/concepts/ip-whitelisting>). Vobiz does not answer digest challenges
+   on origination, so source addresses are the inbound factor.
+3. Outbound (optional): `PUT /v1/agent/phone-numbers/{id}/sip-config` with `termination_uri` = the
+   Vobiz outbound trunk domain (`<id>.sip.vobiz.ai`, bare host), `termination_transport`, and the
+   Vobiz SIP credential as `termination_auth_username` / `termination_auth_password`.
+
+## 2. Vobiz: inbound trunk
+
+1. Origination URI pointing at Fish: `sip:1pv316az391.sip.livekit.cloud:5060` (transport TCP).
+2. Inbound trunk with that URI as `primary_uri_uuid`; assign the number to it
+   (`POST /Account/{auth_id}/numbers/%2B91…/assign` with `trunk_group_id`).
+3. Call the number.
+
+## 3. Vobiz: outbound trunk
+
+1. SIP credential (username, password with a special character, 5-20 characters).
+2. Outbound trunk with `credential_uuid`; copy its `trunk_domain` into Fish (step 1.3).
+3. `python sip_call.py --to +91…` places the call from the Fish agent.
+
+## Gotchas found
+
+- **Create-origination-URI field names:** the live API stored an empty URI when sent the documented
+  `sip_uri` / `name`; it stored it when sent `uri` / `description`. Check the saved `uri` after creating.
+- A `;transport=tcp` suffix on the origination URI was not accepted; the default transport was TCP.
+- Fish's outbound traffic has no fixed IPs, so the Vobiz outbound trunk must use credentials, not an IP list.
+- Cold transfer to a human needs the carrier to honour SIP REFER; warm transfer needs the termination set.
+- Not yet verified: TLS/SRTP, DTMF, transfer.
