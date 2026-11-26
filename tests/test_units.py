@@ -4,7 +4,7 @@ import json
 import pytest
 
 from audio import ULAW_TO_PCM, Reslicer, SpeechDetector, Upsampler, loudness
-from config import normalise_host
+from config import Config, normalise_host
 import msgpack
 from array import array
 
@@ -105,3 +105,21 @@ async def test_tts_flushes_once_after_enough_text():
     events = [m["event"] for m in s.ws.sent]
     assert events.count("flush") == 1
     assert events.index("flush") > events.index("text")
+
+
+def test_outcome_webhook_is_signed(monkeypatch):
+    import hashlib, hmac
+    import bridge
+    sent = {}
+
+    class R:
+        status_code = 200
+
+    import requests
+    monkeypatch.setattr(requests, "post", lambda url, data, headers, timeout: sent.update(
+        url=url, data=data, headers=headers) or R())
+    cfg = Config("f", "g", outcome_webhook_url="https://x.example/hook", outcome_webhook_secret="s3")
+    bridge.post_outcome(cfg, {"call_id": "C1", "transcript": [{"role": "caller", "text": "नमस्ते"}]})
+    want = hmac.new(b"s3", sent["data"], hashlib.sha256).hexdigest()
+    assert sent["headers"]["X-Signature"] == want
+    assert "नमस्ते" in sent["data"].decode()

@@ -31,7 +31,9 @@ def live_config(cfg: Config) -> types.LiveConnectConfig:
         "This is a phone line with background noise. Ignore stray sounds and isolated words that "
         "do not fit the conversation; never change language because of them. If you cannot make "
         "out what the caller said, ask them to repeat it.\n"
-        f"The call has started and you have already greeted the caller with: \"{cfg.greeting}\". "
+        f"{cfg.guardrails}\n"
+        + (f"Facts you may use: {cfg.knowledge}\n" if cfg.knowledge else "")
+        + f"The call has started and you have already greeted the caller with: \"{cfg.greeting}\". "
         "Do not greet them again.\n"
         "When the conversation is finished or the caller says goodbye, say one short goodbye and "
         "then call end_call. Never call end_call before the goodbye, or while the caller still "
@@ -69,6 +71,10 @@ class LiveSession:
     async def send_audio(self, pcm16k: bytes) -> None:
         await self.session.send_realtime_input(
             audio=types.Blob(data=pcm16k, mime_type="audio/pcm;rate=16000"))
+
+    async def send_text(self, text: str) -> None:
+        """Give the model an instruction as if from the system, e.g. after the caller went quiet."""
+        await self.session.send_realtime_input(text=text)
 
     async def events(self) -> AsyncIterator[Event]:
         # receive() stops at the end of each model turn, so loop over turns for the whole call.

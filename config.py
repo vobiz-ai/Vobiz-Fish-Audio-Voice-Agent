@@ -43,6 +43,16 @@ class Config:
     stream_secret: str = ""
     clear_ack_timeout_s: float = 0.5
     max_calls: int = 20
+    # Conversation design
+    guardrails: str = (
+        "Only state facts you were given in this prompt or the caller told you. If you do not know, "
+        "say so and offer to have a person follow up; never invent prices, times or policies. "
+        "Repeat back any phone number, date or name the caller gives, and ask them to confirm it.")
+    knowledge: str = ""  # facts the agent may use, e.g. opening hours
+    silence_prompt_s: float = 10.0  # caller silent this long after the agent: ask once, then say goodbye
+    # Post-call outcome: JSON POSTed here when the call ends (empty = off)
+    outcome_webhook_url: str = ""
+    outcome_webhook_secret: str = ""
     bind_host: str = "127.0.0.1"
     http_port: int = 5050
 
@@ -82,6 +92,11 @@ def load() -> Config:
         stream_secret=secret,
         clear_ack_timeout_s=float(get("CLEAR_ACK_TIMEOUT_S", str(d.clear_ack_timeout_s))),
         max_calls=int(get("MAX_CALLS", str(d.max_calls))),
+        guardrails=get("GUARDRAILS", d.guardrails),
+        knowledge=get("KNOWLEDGE", d.knowledge),
+        silence_prompt_s=float(get("SILENCE_PROMPT_S", str(d.silence_prompt_s))),
+        outcome_webhook_url=get("OUTCOME_WEBHOOK_URL"),
+        outcome_webhook_secret=get("OUTCOME_WEBHOOK_SECRET"),
         bind_host=get("BIND_HOST", d.bind_host),
         http_port=int(get("PORT") or get("HTTP_PORT", str(d.http_port))),
     )

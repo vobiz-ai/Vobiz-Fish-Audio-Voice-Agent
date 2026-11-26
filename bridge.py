@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import time
@@ -39,6 +41,25 @@ log = logging.getLogger("call")
 
 def word_count(chunks: list[str]) -> int:
     return len("".join(chunks).split())
+
+
+def sign(secret: str, body: bytes) -> str:
+    return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def post_outcome(cfg: Config, payload: dict) -> None:
+    """Deliver the post-call outcome. Signed with HMAC-SHA256 in `X-Signature` when a secret is set."""
+    import requests
+
+    body = json.dumps(payload, ensure_ascii=False).encode()
+    headers = {"Content-Type": "application/json"}
+    if cfg.outcome_webhook_secret:
+        headers["X-Signature"] = sign(cfg.outcome_webhook_secret, body)
+    try:
+        r = requests.post(cfg.outcome_webhook_url, data=body, headers=headers, timeout=10)
+        log.info("[%s] outcome webhook: HTTP %s", payload.get("call_id"), r.status_code)
+    except Exception as e:
+        log.warning("[%s] outcome webhook failed: %s", payload.get("call_id"), e)
 
 
 class Call:
@@ -70,7 +91,17 @@ class Call:
         self.text_times: list[float] = []
         self.barge_ins = 0
         self.take_ms = 0.0
+        self.t_played = time.monotonic()  # when the agent last finished speaking
+        self.silence_step = 0  # 0 none, 1 asked 'are you there?', 2 said goodbye
+        self.transcript: list[dict] = []
+        self.t_start = time.monotonic()
+        self.ended_by = "caller"
         self.ending = False  # the agent said goodbye and called end_call: hang up once it is played
+
+    def outcome(self) -> dict:
+        return {"call_id": self.call_id, "duration_s": round(time.monotonic() - self.t_start),
+                "turns": len(self.transcript), "barge_ins": self.barge_ins,
+                "ended_by": self.ended_by, "transcript": self.transcript}
 
     def _spawn(self, coro) -> asyncio.Task:
         t = asyncio.create_task(coro)
@@ -95,6 +126,7 @@ class Call:
                 elif event == "playedStream":
                     if data.get("name") == f"turn-{self.turn}":
                         self.speaking = False
+                        self.t_played = time.monotonic()
                 elif event == "clearedAudio":
                     self.speaking = False
                     self.gate.set()
@@ -108,6 +140,7 @@ class Call:
         log.info("[%s] stream started, mediaFormat=%s", self.call_id, start.get("mediaFormat"))
         self._spawn(self._greet())
         self._spawn(self._live_loop())
+        self._spawn(self._silence_watch())
 
     async def _on_media(self, payload: str) -> None:
         ulaw = base64.b64decode(payload)
@@ -144,6 +177,7 @@ class Call:
                         log.info("[%s] ignored end_call: its reply was not spoken", self.call_id)
                     else:
                         self.ending = True
+                        self.ended_by = "agent"
                         self._spawn(self._hang_up())
                 elif ev.kind == "generation_complete":
                     await self._finish_reply()
@@ -182,6 +216,9 @@ class Call:
             self.t_text = time.monotonic()
             self.caller_words = []
             log.info("[%s] caller: %s", self.call_id, heard)
+            if heard:  # a prompted turn has no caller words: the caller is still silent
+                self.transcript.append({"role": "caller", "text": heard})
+                self.silence_step = 0
             if self.last_voice:
                 log.info("[%s] turn %d: caller stopped -> first reply text %d ms", self.call_id,
                          self.turn, (self.t_text - self.last_voice) * 1000)
@@ -199,7 +236,9 @@ class Call:
         if reply is None:
             return
         spread = (self.text_times[-1] - self.t_text) * 1000 if self.text_times else 0
-        log.info("[%s] agent: %s", self.call_id, "".join(self.reply_words).strip())
+        said = "".join(self.reply_words).strip()
+        log.info("[%s] agent: %s", self.call_id, said)
+        self.transcript.append({"role": "agent", "text": said})
         log.info("[%s] turn %d: reply text arrived in %d chunks over %d ms", self.call_id,
                  self.turn, len(self.text_times), spread)
         with suppress(Exception):
@@ -287,6 +326,33 @@ class Call:
         await self._send({"event": "clearAudio", "streamId": self.stream_id})
         self._spawn(self._release_gate())
 
+    async def _silence_watch(self) -> None:
+        """A caller who goes quiet gets one gentle 'are you still there?', then a goodbye and
+        hang-up, instead of an open line with nobody on it."""
+        limit = self.cfg.silence_prompt_s
+        if limit <= 0:
+            return
+        while not self.closed:
+            await asyncio.sleep(min(1.0, limit / 4))
+            if (not self.live_ready or self.ending or self.reply is not None or self._playing()
+                    or not self.gemini_idle):
+                continue
+            idle = time.monotonic() - max(self.last_voice, self.t_played)
+            if idle < limit:
+                continue
+            self.silence_step += 1
+            self.t_played = time.monotonic()  # restart the clock
+            if self.silence_step == 1:
+                log.info("[%s] caller silent for %d s: asking if they are there", self.call_id, idle)
+                text = ("The caller has been silent. Gently ask, in one short sentence, whether "
+                        "they are still there.")
+            else:
+                log.info("[%s] caller still silent: saying goodbye", self.call_id)
+                text = ("The caller is not responding. Say one short polite goodbye, then call "
+                        "end_call.")
+            with suppress(Exception):
+                await self.live.send_text(text)
+
     async def _hang_up(self) -> None:
         """End the call after the goodbye has finished playing. Waits for the reply text to end
         and the audio to be played; a caller who talks over the goodbye cancels the hang-up."""
@@ -326,5 +392,7 @@ class Call:
             await self.reply.close()
         with suppress(Exception):
             await self.live.close()
+        if self.cfg.outcome_webhook_url:
+            await asyncio.to_thread(post_outcome, self.cfg, self.outcome())
         log.info("[%s] call ended: %d barge-ins; line noise floor %d, speech threshold %d, peak %d",
                  self.call_id, self.barge_ins, self.vad.floor, self.vad.threshold, self.vad.peak)

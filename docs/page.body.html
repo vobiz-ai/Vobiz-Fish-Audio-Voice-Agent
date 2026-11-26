@@ -51,7 +51,8 @@
   <li>A phone number that answers with a Fish Audio voice and holds a natural conversation.</li>
   <li>Interruptions: the caller can talk over the agent and it stops within a fraction of a second.</li>
   <li>Noise and echo handling: coughs, taps and line noise do not stop the agent.</li>
-  <li>The agent ends the call itself after saying goodbye.</li>
+  <li>The agent ends the call itself after saying goodbye, and asks "are you still there?" if the caller goes quiet.</li>
+  <li>An optional signed webhook delivers the transcript and outcome when the call ends.</li>
 </ul>
 <div class="callout note"><div><strong>Scope.</strong> Inbound and outbound. Inbound: attach a Vobiz number to a Voice Application. Outbound: <code>python call.py</code> dials a number and connects it to the agent.</div></div>
 
@@ -180,6 +181,10 @@ INFO app: hangup: duration=27 cause=NORMAL_CLEARING</code></pre></div>
 <tr><td><code>SYSTEM_PROMPT</code></td><td>No</td><td>short phone prompt</td><td>Agent instructions</td></tr>
 <tr><td><code>GREETING</code></td><td>No</td><td>English greeting</td><td>First thing the caller hears</td></tr>
 <tr><td><code>LANGUAGE</code></td><td>No</td><td><code>English</code></td><td>Language spoken until the caller clearly speaks another</td></tr>
+<tr><td><code>GUARDRAILS</code></td><td>No</td><td>no-invention rules</td><td>Rules the agent follows: only state known facts, read numbers back</td></tr>
+<tr><td><code>KNOWLEDGE</code></td><td>No</td><td>empty</td><td>Facts the agent may use, for example opening hours</td></tr>
+<tr><td><code>SILENCE_PROMPT_S</code></td><td>No</td><td><code>10</code></td><td>Silence before the agent asks "are you still there?"; after the same again it says goodbye and hangs up; <code>0</code> turns it off</td></tr>
+<tr><td><code>OUTCOME_WEBHOOK_URL</code>, <code>OUTCOME_WEBHOOK_SECRET</code></td><td>No</td><td>off</td><td>JSON posted when a call ends (transcript, duration, who hung up), signed with HMAC-SHA256 in <code>X-Signature</code></td></tr>
 <tr><td><code>SILENCE_MS</code></td><td>No</td><td><code>500</code></td><td>Caller pause that ends the turn</td></tr>
 <tr><td><code>BARGE_IN_MS</code></td><td>No</td><td><code>300</code></td><td>Caller speech that interrupts the agent</td></tr>
 <tr><td><code>FISH_MODEL</code></td><td>No</td><td><code>s2.1-pro</code></td><td>Fish Audio model; <code>s2.1-pro-free</code> needs no credit</td></tr>

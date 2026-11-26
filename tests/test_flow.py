@@ -196,3 +196,26 @@ def test_end_call_for_a_dropped_reply_does_not_hang_up():
             ws.send_text(json.dumps({"event": "playedStream", "name": "turn-1"}))
             time.sleep(0.8)
             ws.send_text(json.dumps({"event": "media", "media": {"payload": QUIET}}))  # still open
+
+
+class QuietLive(FakeLive):
+    SCRIPT: list = []
+    prompts: list[str] = []
+
+    async def send_text(self, text):
+        QuietLive.prompts.append(text)
+
+
+def test_silent_caller_is_asked_once_then_told_goodbye():
+    QuietLive.prompts = []
+    cfg = Config("g", "k", public_hostname="h.example", stream_secret=SECRET, greeting="Hi.",
+                 silence_prompt_s=0.4)
+    with TestClient(create_app(cfg, tts=FakeWarm(), live_factory=QuietLive)) as client:
+        with client.websocket_connect(f"/media/{SECRET}") as ws:
+            ws.send_text(json.dumps({"event": "start", "start": {"streamId": "S1", "callId": "C1"}}))
+            recv_until(ws, lambda m: m.get("event") == "checkpoint")
+            ws.send_text(json.dumps({"event": "playedStream", "name": "turn-1"}))
+            import time
+            time.sleep(1.6)
+    assert len(QuietLive.prompts) >= 2
+    assert "still there" in QuietLive.prompts[0] and "end_call" in QuietLive.prompts[1]
