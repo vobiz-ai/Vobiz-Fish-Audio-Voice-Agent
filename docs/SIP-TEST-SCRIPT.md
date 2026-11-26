@@ -19,7 +19,7 @@ own latency: median under 1.5 s, worst under 2.5 s over 30+ turns.
 
 | Call | Date | Session | Vobiz MOS / loss | Median ms | Lines failed | Notes |
 |---|---|---|---|---|---|---|
-| 1 | | | | | | |
+| 1 | 2026-11-26 | sess_92746e71... (60 s, inbound) | 4.5 / 4.78% | 1600 (worst 2580, 5 replies) | not yet judged | Conversation worked: 4 replies to a bakery-name request, agent said goodbye and hung up. Lines 2 and 4 (talk over greeting, mid-sentence pause) need the caller's account. Greeting timing not measured. |
 | 2 | | | | | | |
 | 3 | | | | | | |
 | 4 | | | | | | |

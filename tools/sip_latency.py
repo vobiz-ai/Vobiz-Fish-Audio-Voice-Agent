@@ -51,12 +51,17 @@ def segments(path: str, merge_ms: int, min_ms: int):
 
 
 def analyse(user_path: str, agent_path: str, merge_ms: int = 700, min_ms: int = 250):
-    user, agent = segments(user_path, merge_ms, min_ms), segments(agent_path, 300, min_ms)
+    """One latency per agent reply: from the caller's last speech before it to the reply's first sound.
+    An agent segment that follows another agent segment with no caller speech in between is the same
+    reply continuing (a pause inside a sentence), so it is skipped."""
+    user, agent = segments(user_path, merge_ms, min_ms), segments(agent_path, 600, min_ms)
     rows = []
-    for ue in [u[1] for u in user]:
-        nxt = next((a for a in agent if a[0] >= ue - 0.05), None)
-        if nxt and nxt[0] - ue < 8:
-            rows.append((ue, nxt[0], (nxt[0] - ue) * 1000))
+    prev_end = 0.0
+    for a_start, a_end in agent:
+        ends = [ue for _, ue in user if prev_end < ue <= a_start + 0.05]
+        if ends and a_start - max(ends) < 10:
+            rows.append((max(ends), a_start, (a_start - max(ends)) * 1000))
+        prev_end = a_end
     return user, agent, rows
 
 
