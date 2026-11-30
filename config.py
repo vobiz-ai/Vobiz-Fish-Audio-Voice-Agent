@@ -29,15 +29,18 @@ class Config:
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     greeting: str = "Hello, you're through to the Fish Audio voice agent on Vobiz. How can I help?"
     language: str = "English"  # spoken until the caller clearly speaks another language
-    silence_ms: int = 500  # caller pause that ends the turn; 300 cut callers off mid-sentence
+    silence_ms: int = 200  # caller pause that ends the turn; raise to 300-500 if callers get cut off
     barge_in_ms: int = 300  # caller speech that stops the agent mid-reply; a cough is shorter
     # Fish Audio speaks the reply. Empty voice_id = the model's default voice.
     fish_url: str = "wss://api.fish.audio/v1/tts/live"
-    tts_model: str = "s2.1-pro"
-    voice_id: str = ""
-    tts_latency: str = "balanced"  # low | balanced | normal
+    tts_model: str = "drama-3"  # fastest Fish model to first audio (~0.18 s from Mumbai, 30 Nov 2026)
+    # drama-3 picks a different voice for every reply when no voice is set, so one is pinned here
+    # ("Girl hindi", English and Hindi). Any reference_id from fish.audio works.
+    voice_id: str = "4d7609058bd34213b1378b29efbde1f1"
+    tts_latency: str = "low"  # low | balanced | normal
     tts_min_chunk: int = 10  # Fish waits for this many characters before speaking (default 50)
-    tts_flush_after: int = 40  # one flush after this many characters; 0 = never (see fish_tts.py)
+    tts_flush_after: int = 12  # one flush after this many characters; 0 = never (see fish_tts.py)
+    tts_speed: float = 1.2  # speaking rate sent to Fish as prosody.speed; 1.0 = the voice's own pace
     tts_sample_rate: int = 8000  # PCM rate requested from Fish; a multiple of 8000
     # Transport
     stream_secret: str = ""
@@ -89,6 +92,7 @@ def load() -> Config:
         tts_min_chunk=int(get("FISH_MIN_CHUNK", str(d.tts_min_chunk))),
         tts_flush_after=int(get("FISH_FLUSH_AFTER", str(d.tts_flush_after))),
         tts_sample_rate=int(get("FISH_SAMPLE_RATE", str(d.tts_sample_rate))),
+        tts_speed=float(get("FISH_SPEED", str(d.tts_speed))),
         stream_secret=secret,
         clear_ack_timeout_s=float(get("CLEAR_ACK_TIMEOUT_S", str(d.clear_ack_timeout_s))),
         max_calls=int(get("MAX_CALLS", str(d.max_calls))),

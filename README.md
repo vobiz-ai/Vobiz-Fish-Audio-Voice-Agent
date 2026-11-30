@@ -11,7 +11,7 @@ Architecture: [docs/architecture.svg](docs/architecture.svg)
 |---|---|
 | Telephony | Vobiz bidirectional `<Stream>`, 8 kHz mu-law |
 | Hearing + reply | Gemini Live, `gemini-3.8-live` |
-| Voice | Fish Audio TTS, `s2.1-pro` (PCM 8 kHz, converted to mu-law) |
+| Voice | Fish Audio TTS, `drama-3` at 1.2x speed (PCM 8 kHz, converted to mu-law) |
 | Stack | Python 3.10+, FastAPI, WebSockets |
 
 ```
@@ -59,13 +59,14 @@ python app.py            # GET /health shows the models and settings in use
 | `LIVE_MODEL` | `gemini-3.8-live` | Gemini Live model |
 | `SYSTEM_PROMPT`, `GREETING`, `LANGUAGE` | short prompt, English | Persona, first words, default language |
 | `GUARDRAILS`, `KNOWLEDGE` | no-invention rules, empty | Rules and facts the agent may use |
-| `SILENCE_MS` | `500` | Caller pause that ends the turn |
+| `SILENCE_MS` | `200` | Caller pause that ends the turn; raise to 300-500 if callers get cut off |
 | `BARGE_IN_MS` | `300` | Caller speech that interrupts the agent |
 | `SILENCE_PROMPT_S` | `10` | Silence before "are you there?"; again before goodbye; `0` off |
 | `OUTCOME_WEBHOOK_URL`, `OUTCOME_WEBHOOK_SECRET` | off | Post-call JSON, HMAC-SHA256 in `X-Signature` |
-| `FISH_MODEL`, `FISH_VOICE_ID` | `s2.1-pro`, default voice | Fish model and `reference_id` |
-| `FISH_LATENCY`, `FISH_MIN_CHUNK` | `balanced`, `10` | Fish latency mode; characters buffered before speaking |
-| `FISH_FLUSH_AFTER` | `40` | One flush after this many characters (`0` off; can add a short pause) |
+| `FISH_MODEL`, `FISH_VOICE_ID` | `drama-3`, a pinned voice | Fish model and `reference_id`; keep a voice set with `drama-3`, which otherwise picks a new voice per reply |
+| `FISH_LATENCY`, `FISH_MIN_CHUNK` | `low`, `10` | Fish latency mode; characters buffered before speaking |
+| `FISH_SPEED` | `1.2` | Speaking rate (`prosody.speed`); `1.0` is the voice's own pace |
+| `FISH_FLUSH_AFTER` | `12` | One flush after this many characters (`0` off; can add a short pause) |
 | `FISH_SAMPLE_RATE`, `FISH_URL` | `8000`, `wss://api.fish.audio/v1/tts/live` | PCM rate (multiple of 8000); endpoint |
 | `HTTP_PORT`/`PORT`, `BIND_HOST`, `MAX_CALLS`, `CLEAR_ACK_TIMEOUT_S` | `5050`, `127.0.0.1`, `20`, `0.5` | Server |
 
@@ -84,6 +85,21 @@ Real calls (inbound and outbound, English and Hindi), caller stops → first aud
 Gemini's first reply text takes 0.8-1.2 s. 8 kHz PCM is accepted by Fish's WebSocket. Fish starts
 speaking only when it has the end of the text, hence the flush. Not yet done: 30+ turn table,
 17-step real-call script, Hinglish, human transfer, hosting near Vobiz.
+
+### Faster settings (2026-11-30)
+
+Measured from a Mumbai server (asia-south1), median of 4, same sentence:
+
+| Fish model | First audio | Sentence length at 1.0x | at 1.2x |
+|---|---|---|---|
+| `drama-3` (default) | 0.17-0.20 s | 7.1 s | 5.3 s |
+| `s1` (retires 2026-12-31) | 0.24-0.25 s | 5.3 s | 3.5 s |
+| `s2.1-pro` | 0.29-0.31 s | 5.8 s | 4.8 s |
+
+`drama-3` starts speaking first but talks slowly, hence `FISH_SPEED=1.2`. With `drama-3`, `FISH_SPEED=1.2`,
+`FISH_FLUSH_AFTER=12` and `SILENCE_MS=200`, real calls start replying about 1.0-1.3 s after the caller stops
+(down from about 1.8 s). Gemini Live is now most of that: `gemini-3.8-live` is the fastest Live model on our
+key (first text ~0.49 s for a typed turn; `gemini-3.1-flash-live-preview` ~0.61-0.65 s).
 
 ## SIP route (Fish's own agent platform)
 

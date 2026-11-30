@@ -29,7 +29,7 @@ log = logging.getLogger("app")
 def create_app(cfg: Config, tts: WarmTTS | None = None, live_factory=None) -> FastAPI:
     tts = tts or WarmTTS(cfg.fish_url, cfg.fish_api_key, cfg.tts_model, cfg.voice_id,
                           cfg.tts_sample_rate, cfg.tts_latency, cfg.tts_min_chunk,
-                          cfg.tts_flush_after)
+                          cfg.tts_flush_after, cfg.tts_speed)
     active: set[Call] = set()
     secret_path = cfg.stream_secret or "stream"
 
@@ -87,6 +87,7 @@ def create_app(cfg: Config, tts: WarmTTS | None = None, live_factory=None) -> Fa
             "live_model": cfg.live_model,
             "tts_model": cfg.tts_model,
             "voice_id": cfg.voice_id,
+            "tts_speed": cfg.tts_speed,
             "fish_url": cfg.fish_url,
             "silence_ms": cfg.silence_ms,
             "stream_secret": "set" if cfg.stream_secret else "UNSET",

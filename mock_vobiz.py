@@ -52,7 +52,7 @@ async def main() -> None:
 
     tts = TTSStream(cfg.fish_url, cfg.fish_api_key, cfg.tts_model, cfg.voice_id,
                      cfg.tts_sample_rate, cfg.tts_latency, cfg.tts_min_chunk,
-                    cfg.tts_flush_after)
+                    cfg.tts_flush_after, cfg.tts_speed)
     await tts.connect()
     await tts.feed(args.say + " ")
     await tts.finish()

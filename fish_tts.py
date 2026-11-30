@@ -36,7 +36,7 @@ class TTSStream:
 
     def __init__(self, url: str, api_key: str, model: str, voice_id: str,
                  sample_rate: int = 8000, latency: str = "balanced",
-                 min_chunk_length: int = 10, flush_after: int = 0) -> None:
+                 min_chunk_length: int = 10, flush_after: int = 0, speed: float = 1.0) -> None:
         self.url, self.api_key, self.model = url, api_key, model
         self.start: dict | None = {"event": "start", "request": {
             "text": "", "format": "pcm", "sample_rate": sample_rate, "latency": latency,
@@ -44,6 +44,10 @@ class TTSStream:
             # Fish holds streamed text until it has ~50 characters (default); 10 starts speaking
             # after the first few words: first audio ~900 ms -> ~510 ms in our benchmark.
             "min_chunk_length": min_chunk_length}}
+        if speed != 1.0:
+            # Speaking rate. drama-3 is the fastest model to its first audio but speaks slowly;
+            # 1.2 brings a sentence from ~7.1 s to ~5.3 s with no extra start delay (30 Nov 2026).
+            self.start["request"]["prosody"] = {"speed": speed, "volume": 0}
         self.convert = PcmToUlaw(sample_rate)
         self.ws = None
         self.opened_at = 0.0

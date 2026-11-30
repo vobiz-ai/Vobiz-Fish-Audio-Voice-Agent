@@ -107,6 +107,17 @@ async def test_tts_flushes_once_after_enough_text():
     assert events.index("flush") > events.index("text")
 
 
+async def test_tts_speed_is_sent_as_prosody_only_when_set():
+    s = TTSStream("wss://x", "k", "m", "v", speed=1.2)
+    s.ws = _WS()
+    await s.feed("Hello there ")
+    assert s.ws.sent[0]["request"]["prosody"] == {"speed": 1.2, "volume": 0}
+    plain = TTSStream("wss://x", "k", "m", "v")
+    plain.ws = _WS()
+    await plain.feed("Hello there ")
+    assert "prosody" not in plain.ws.sent[0]["request"]
+
+
 def test_outcome_webhook_is_signed(monkeypatch):
     import hashlib, hmac
     import bridge
