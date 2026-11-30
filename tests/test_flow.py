@@ -219,3 +219,131 @@ def test_silent_caller_is_asked_once_then_told_goodbye():
             time.sleep(1.6)
     assert len(QuietLive.prompts) >= 2
     assert "still there" in QuietLive.prompts[0] and "end_call" in QuietLive.prompts[1]
+
+
+# ---- signatures, time cap, failure fallback ------------------------------------------------
+
+def _sig(token, url, nonce):
+    import base64 as b64, hashlib, hmac
+    return b64.b64encode(hmac.new(token.encode(), f"{url}.{nonce}".encode(), hashlib.sha256).digest()).decode()
+
+
+def test_answer_and_hangup_check_the_vobiz_signature():
+    cfg = Config("g", "k", public_hostname="h.example", stream_secret=SECRET, vobiz_auth_token="tok")
+    with TestClient(create_app(cfg, tts=FakeWarm(), live_factory=FakeLive)) as client:
+        assert client.post("/answer").status_code == 403
+        assert client.post("/answer", headers={"X-Vobiz-Signature-V3": "bad",
+                                               "X-Vobiz-Signature-V3-Nonce": "123"}).status_code == 403
+        good = {"X-Vobiz-Signature-V3": _sig("tok", "https://h.example/answer", "123"),
+                "X-Vobiz-Signature-V3-Nonce": "123"}
+        assert client.post("/answer?x=1", headers=good).status_code == 200
+        assert client.post("/hangup", content=b"CallUUID=C1").status_code == 204  # logged, not acted on
+
+
+def test_signature_check_is_off_without_a_token():
+    cfg = Config("g", "k", public_hostname="h.example", stream_secret=SECRET)
+    with TestClient(create_app(cfg, tts=FakeWarm(), live_factory=FakeLive)) as client:
+        assert client.post("/answer").status_code == 200
+
+
+class CapLive(FakeLive):
+    SCRIPT: list = []
+    prompts: list[str] = []
+
+    async def send_text(self, text):
+        CapLive.prompts.append(text)
+
+
+def test_call_is_closed_politely_at_max_call_s():
+    CapLive.prompts = []
+    cfg = Config("g", "k", public_hostname="h.example", stream_secret=SECRET, greeting="Hi.",
+                 max_call_s=0.3, silence_prompt_s=0, goodbye="Time is up.")
+    with TestClient(create_app(cfg, tts=FakeWarm(), live_factory=CapLive)) as client:
+        with client.websocket_connect(f"/media/{SECRET}") as ws:
+            ws.send_text(json.dumps({"event": "start", "start": {"streamId": "S1", "callId": "C1"}}))
+            recv_until(ws, lambda m: m.get("event") == "checkpoint")
+            import time
+            time.sleep(0.8)
+    assert CapLive.prompts and "time limit" in CapLive.prompts[0] and "Time is up." in CapLive.prompts[0]
+
+
+class BrokenLive(FakeLive):
+    async def connect(self):
+        raise RuntimeError("gemini down")
+
+
+def test_gemini_failure_is_spoken_and_hangs_up():
+    FakeStream.texts = []
+    cfg = Config("g", "k", public_hostname="h.example", stream_secret=SECRET, greeting="Hi.",
+                 silence_prompt_s=0, max_call_s=0)
+    with TestClient(create_app(cfg, tts=FakeWarm(), live_factory=BrokenLive)) as client:
+        with client.websocket_connect(f"/media/{SECRET}") as ws:
+            ws.send_text(json.dumps({"event": "start", "start": {"streamId": "S1", "callId": "C1"}}))
+            got = recv_until(ws, lambda m: m.get("event") == "checkpoint" and m["name"] == "turn-2")
+            ws.send_text(json.dumps({"event": "playedStream", "name": "turn-1"}))
+            ws.send_text(json.dumps({"event": "playedStream", "name": "turn-2"}))
+            stop = recv_until(ws, lambda m: m.get("event") == "stop")
+            assert stop[-1]["streamId"] == "S1"
+    assert any("Sorry" in "".join(t) for t in FakeStream.texts)
+
+
+# ---- human transfer -------------------------------------------------------------------------
+
+class TransferLive(FakeLive):
+    SCRIPT = [Event("caller", "a person please"), Event("reply", " Connecting you now."),
+              Event("transfer"), Event("generation_complete")]
+    prompts: list[str] = []
+
+    async def send_text(self, text):
+        TransferLive.prompts.append(text)
+
+
+def _transfer_cfg():
+    return Config("g", "k", public_hostname="h.example", stream_secret=SECRET, greeting="Hi.",
+                  silence_prompt_s=0, max_call_s=0, transfer_number="+919876543210",
+                  from_number="+917965860851", vobiz_auth_id="MA_1", vobiz_auth_token="tok")
+
+
+def _run_transfer(monkeypatch, result):
+    import bridge, time
+    calls = []
+    monkeypatch.setattr(bridge, "request_transfer",
+                        lambda cfg, call_id, secret: calls.append((call_id, secret)) or result)
+    TransferLive.prompts = []
+    with TestClient(create_app(_transfer_cfg(), tts=FakeWarm(), live_factory=TransferLive)) as client:
+        with client.websocket_connect(f"/media/{SECRET}") as ws:
+            ws.send_text(json.dumps({"event": "start", "start": {"streamId": "S1", "callId": "C1"}}))
+            recv_until(ws, lambda m: m.get("event") == "checkpoint")
+            ws.send_text(json.dumps({"event": "playedStream", "name": "turn-1"}))
+            for _ in range(4):
+                media(ws, QUIET)
+            recv_until(ws, lambda m: m.get("event") == "checkpoint")  # "Connecting you now."
+            assert calls == []  # not before the sentence has played
+            ws.send_text(json.dumps({"event": "playedStream", "name": "turn-2"}))
+            time.sleep(1.0)
+    return calls
+
+
+def test_transfer_waits_for_the_sentence_then_asks_vobiz(monkeypatch):
+    calls = _run_transfer(monkeypatch, (True, "HTTP 202"))
+    assert calls == [("C1", SECRET)]
+    assert TransferLive.prompts == []
+
+
+def test_failed_transfer_is_explained_to_the_caller(monkeypatch):
+    calls = _run_transfer(monkeypatch, (False, "HTTP 400"))
+    assert calls == [("C1", SECRET)]
+    assert TransferLive.prompts and "transfer failed" in TransferLive.prompts[0]
+
+
+def test_transfer_route_returns_dial_xml_and_checks_the_secret():
+    with TestClient(create_app(_transfer_cfg(), tts=FakeWarm(), live_factory=FakeLive)) as client:
+        assert client.post(f"/transfer/{SECRET}").status_code == 403  # unsigned
+        sig = {"X-Vobiz-Signature-V3": _sig("tok", f"https://h.example/transfer/{SECRET}", "9"),
+               "X-Vobiz-Signature-V3-Nonce": "9"}
+        body = client.post(f"/transfer/{SECRET}", headers=sig).text
+        assert '<Dial callerId="+917965860851"><Number>+919876543210</Number></Dial>' in body
+        assert client.post("/transfer/wrong", headers=sig).status_code == 403
+    off = Config("g", "k", public_hostname="h.example", stream_secret=SECRET)
+    with TestClient(create_app(off, tts=FakeWarm(), live_factory=FakeLive)) as client:
+        assert client.post(f"/transfer/{SECRET}").status_code == 403  # no TRANSFER_NUMBER
