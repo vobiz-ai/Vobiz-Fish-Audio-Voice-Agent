@@ -11,7 +11,7 @@ Architecture: [docs/architecture.svg](docs/architecture.svg)
 |---|---|
 | Telephony | Vobiz bidirectional `<Stream>`, 8 kHz mu-law |
 | Hearing + reply | Gemini Live, `gemini-3.8-live` |
-| Voice | Fish Audio TTS, `drama-3` at 1.2x speed (PCM 8 kHz, converted to mu-law) |
+| Voice | Fish Audio TTS, `drama-3` at 1.2x speed, a pinned voice (PCM 8 kHz, converted to mu-law) |
 | Stack | Python 3.10+, FastAPI, WebSockets |
 
 ```
@@ -26,6 +26,7 @@ Caller -> Vobiz -> bridge (this app) -> Gemini Live (hears, writes reply text)
   characters so long replies start early.
 - Barge-in from the caller's audio (adaptive noise floor, ~300 ms), `clearAudio` handshake; noise and
   half-answers are dropped, not spoken.
+- Human transfer: with `TRANSFER_NUMBER` set, asking for a person makes the agent say so and Vobiz moves the call to that number.
 - The agent ends the call itself: Gemini calls `end_call` after goodbye, the bridge hangs up once it played.
 - Silence handling: asked once "are you there?", then goodbye and hang-up (`SILENCE_PROMPT_S`).
 - Guardrails and facts in the prompt; a signed post-call outcome webhook (transcript, duration, who hung up).
@@ -44,7 +45,8 @@ cloudflared tunnel --url http://127.0.0.1:5050   # development: put the host in 
 python app.py            # GET /health shows the models and settings in use
 ```
 
-**Inbound:** in the Vobiz console create a Voice Application with Answer URL
+**Inbound:** `python link_number.py --number +91XXXXXXXXXX` creates the Voice Application and attaches the
+number (`--detach` unlinks; rerun when `PUBLIC_HOSTNAME` changes). Or in the Vobiz console create a Voice Application with Answer URL
 `https://PUBLIC_HOSTNAME/answer` and Hangup URL `/hangup` (both POST), attach your number, call it.
 **Outbound:** set `VOBIZ_AUTH_ID`, `VOBIZ_AUTH_TOKEN`, `FROM_NUMBER`, then `python call.py --to +91XXXXXXXXXX`
 (`--dry-run` prints the request). Calls are billed and ring a real phone.
@@ -62,6 +64,10 @@ python app.py            # GET /health shows the models and settings in use
 | `SILENCE_MS` | `200` | Caller pause that ends the turn; raise to 300-500 if callers get cut off |
 | `BARGE_IN_MS` | `300` | Caller speech that interrupts the agent |
 | `SILENCE_PROMPT_S` | `10` | Silence before "are you there?"; again before goodbye; `0` off |
+| `TRANSFER_NUMBER` | unset | E.164 number of a human; the agent then transfers callers who ask for one (needs `VOBIZ_AUTH_ID`/`TOKEN`; `FROM_NUMBER` is the caller ID shown) |
+| `REPROMPT`, `GOODBYE` | model words it | Exact words for "are you there?" and the closing goodbye |
+| `TIMEZONE`, `MAX_CALL_S`, `LOG_TRANSCRIPTS` | unset, `900`, `true` | Date/time in the prompt; call cap in seconds (`0` off); words in the log |
+| `VOBIZ_AUTH_ID`, `VOBIZ_AUTH_TOKEN`, `VOBIZ_NUMBER` | unset | Vobiz API; with the token set `/answer` and `/hangup` check `X-Vobiz-Signature-V3` |
 | `OUTCOME_WEBHOOK_URL`, `OUTCOME_WEBHOOK_SECRET` | off | Post-call JSON, HMAC-SHA256 in `X-Signature` |
 | `FISH_MODEL`, `FISH_VOICE_ID` | `drama-3`, a pinned voice | Fish model and `reference_id`; keep a voice set with `drama-3`, which otherwise picks a new voice per reply |
 | `FISH_LATENCY`, `FISH_MIN_CHUNK` | `low`, `10` | Fish latency mode; characters buffered before speaking |
@@ -73,33 +79,27 @@ python app.py            # GET /health shows the models and settings in use
 Tuning: callers cut off mid-sentence → raise `SILENCE_MS`; noise stops the agent → raise `BARGE_IN_MS`;
 callers cannot interrupt → lower it. Read the end-of-call log line (noise floor, threshold, peak) first.
 
-## Models and measurements (2026-11-26)
+## Models and measurements
 
-Models were picked from the keys' own lists. Gemini audio-end → first reply text: `gemini-3.8-live`
-1050-1074 ms; `gemini-3.1-flash-live-preview` 1131-1218 ms; `gemini-2.5-flash-native-audio-latest`
-2288-2518 ms; `genie-4` quota error. Fish first audio: `s2.1-pro` 313-344 ms; `s2-pro` 312 ms;
-`drama-3` 203-234 ms (not documented for phone agents; quality not judged). `s1` retires 2026-12-31.
+**Defaults (2026-11-30):** `gemini-3.8-live` hears and replies; Fish `drama-3` speaks at 1.2x with a pinned
+voice. On real calls the agent starts replying **about 1.0-1.3 s** after the caller stops (it was about 1.8 s
+with the earlier `s2.1-pro` defaults). Gemini Live is now most of that.
 
-Real calls (inbound and outbound, English and Hindi), caller stops → first audio: 1.4-2.0 s,
-**median about 1.8 s, above the 1.5 s target**. Fish's share is 0.35-0.4 s after the first words;
-Gemini's first reply text takes 0.8-1.2 s. 8 kHz PCM is accepted by Fish's WebSocket. Fish starts
-speaking only when it has the end of the text, hence the flush. Not yet done: 30+ turn table,
-17-step real-call script, Hinglish, human transfer, hosting near Vobiz.
+Fish Audio, measured from a Mumbai server (asia-south1), median of 4, same sentence:
 
-### Faster settings (2026-11-30)
-
-Measured from a Mumbai server (asia-south1), median of 4, same sentence:
-
-| Fish model | First audio | Sentence length at 1.0x | at 1.2x |
+| Fish model | First audio | Sentence at 1.0x | at 1.2x |
 |---|---|---|---|
 | `drama-3` (default) | 0.17-0.20 s | 7.1 s | 5.3 s |
 | `s1` (retires 2026-12-31) | 0.24-0.25 s | 5.3 s | 3.5 s |
 | `s2.1-pro` | 0.29-0.31 s | 5.8 s | 4.8 s |
+| `s2.1-pro-free` (no credit needed) | 0.36-0.37 s | 5.5 s | |
 
-`drama-3` starts speaking first but talks slowly, hence `FISH_SPEED=1.2`. With `drama-3`, `FISH_SPEED=1.2`,
-`FISH_FLUSH_AFTER=12` and `SILENCE_MS=200`, real calls start replying about 1.0-1.3 s after the caller stops
-(down from about 1.8 s). Gemini Live is now most of that: `gemini-3.8-live` is the fastest Live model on our
-key (first text ~0.49 s for a typed turn; `gemini-3.1-flash-live-preview` ~0.61-0.65 s).
+`drama-3` starts speaking first but talks slowly, hence `FISH_SPEED=1.2`. A fixed voice adds no delay.
+
+Gemini Live, from the same server: `gemini-3.8-live` is the fastest Live model on our key (first text about
+0.49 s for a typed turn; `gemini-3.1-flash-live-preview` 0.61-0.65 s; the 2.5 native-audio models above 2 s).
+A pipeline of `gemini-3.5-transcribe-live` plus `gemini-3.5-flash-lite` measured about 1.6 s from Mumbai,
+slower than Gemini Live doing both.
 
 ## SIP route (Fish's own agent platform)
 
@@ -125,7 +125,7 @@ Fish (greeting, a turn, noise vs speech, dropped replies, hang-up, silence, webh
 
 `app.py` HTTP/WebSocket entry · `bridge.py` one call · `gemini_live.py` Gemini session ·
 `fish_tts.py` Fish client and warm socket pool · `audio.py` mu-law, PCM, barge-in detector ·
-`call.py` outbound · `config.py` env · `docs/` diagram and docs-page builder.
+`call.py` outbound · `link_number.py` point a number at the agent · `config.py` env · `docs/` diagram and docs-page builder.
 
 ## Troubleshooting
 
@@ -140,6 +140,7 @@ Fish (greeting, a turn, noise vs speech, dropped replies, hang-up, silence, webh
 ## Costs and limits
 
 Vobiz bills calls, Fish speech, Google Gemini Live (its own audio is generated and billed but not
-played). The `/hangup` webhook only logs; verify the Vobiz signature before acting on it.
+played). The `/hangup` webhook only logs; with `VOBIZ_AUTH_TOKEN` set a bad signature is logged and `/answer` is refused (403).
+If Gemini fails mid-call the caller hears an apology and the call ends instead of going silent.
 
 [MIT](./LICENSE) © Vobiz

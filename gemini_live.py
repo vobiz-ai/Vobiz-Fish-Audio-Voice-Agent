@@ -19,8 +19,17 @@ from config import Config
 
 @dataclass
 class Event:
-    kind: str  # "caller" | "reply" | "interrupted" | "generation_complete" | "turn_complete" | "end_call"
+    kind: str  # "caller" | "reply" | "interrupted" | "generation_complete" | "turn_complete" | "end_call" | "transfer"
     text: str = ""
+
+
+def now_line(cfg: Config) -> str:
+    """Today's date and time for the prompt, so the agent can answer 'what day is it'."""
+    if not cfg.timezone:
+        return ""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return f"Today is {datetime.now(ZoneInfo(cfg.timezone)):%A %d %B %Y, %H:%M} ({cfg.timezone}).\n"
 
 
 def live_config(cfg: Config) -> types.LiveConnectConfig:
@@ -32,17 +41,26 @@ def live_config(cfg: Config) -> types.LiveConnectConfig:
         "do not fit the conversation; never change language because of them. If you cannot make "
         "out what the caller said, ask them to repeat it.\n"
         f"{cfg.guardrails}\n"
+        + now_line(cfg)
         + (f"Facts you may use: {cfg.knowledge}\n" if cfg.knowledge else "")
         + f"The call has started and you have already greeted the caller with: \"{cfg.greeting}\". "
         "Do not greet them again.\n"
         "When the conversation is finished or the caller says goodbye, say one short goodbye and "
         "then call end_call. Never call end_call before the goodbye, or while the caller still "
-        "has a question.")
+        "has a question."
+        + ("\nIf the caller asks for a person, a human or an agent, say in one short sentence "
+           "that you are connecting them, then call transfer_to_human. Do not call it otherwise."
+           if cfg.transfer_number else ""))
+    declarations = [types.FunctionDeclaration(
+        name="end_call",
+        description="Hang up the phone call. Call it right after you have said goodbye.")]
+    if cfg.transfer_number:
+        declarations.append(types.FunctionDeclaration(
+            name="transfer_to_human",
+            description="Connect the caller to a human. Call it right after you said you are connecting them."))
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
-        tools=[types.Tool(function_declarations=[types.FunctionDeclaration(
-            name="end_call",
-            description="Hang up the phone call. Call it right after you have said goodbye.")])],
+        tools=[types.Tool(function_declarations=declarations)],
         system_instruction=system,
         output_audio_transcription=types.AudioTranscriptionConfig(),
         input_audio_transcription=types.AudioTranscriptionConfig(),
@@ -87,6 +105,8 @@ class LiveSession:
                         for c in calls])
                     if any(c.name == "end_call" for c in calls):
                         yield Event("end_call")
+                    if any(c.name == "transfer_to_human" for c in calls):
+                        yield Event("transfer")
                 sc = msg.server_content
                 if sc is None:
                     continue

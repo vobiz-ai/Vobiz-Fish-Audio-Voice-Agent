@@ -32,7 +32,7 @@ from contextlib import suppress
 from fastapi import WebSocket, WebSocketDisconnect
 
 from audio import Reslicer, SpeechDetector, Upsampler, loudness
-from config import Config
+from config import Config, sorry_text
 from gemini_live import LiveSession
 from fish_tts import TTSStream, WarmTTS
 
@@ -60,6 +60,31 @@ def post_outcome(cfg: Config, payload: dict) -> None:
         log.info("[%s] outcome webhook: HTTP %s", payload.get("call_id"), r.status_code)
     except Exception as e:
         log.warning("[%s] outcome webhook failed: %s", payload.get("call_id"), e)
+
+
+def transfer_xml(cfg: Config) -> str:
+    """Answer XML for the transferred caller: dial the human, showing a number the account owns."""
+    from html import escape
+    caller = f' callerId="{escape(cfg.from_number)}"' if cfg.from_number else ""
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n'
+            f"  <Dial{caller}><Number>{escape(cfg.transfer_number)}</Number></Dial>\n</Response>\n")
+
+
+def request_transfer(cfg: Config, call_id: str, secret_path: str) -> tuple[bool, str]:
+    """Ask Vobiz to move the caller's leg to /transfer, which returns the <Dial> XML.
+    POST /Account/{auth_id}/Call/{call_uuid}/ with aleg_url (Vobiz docs: transfer a call)."""
+    import requests
+
+    url = f"https://api.vobiz.ai/api/v1/Account/{cfg.vobiz_auth_id}/Call/{call_id}/"
+    try:
+        r = requests.post(url, timeout=15, headers={
+            "X-Auth-ID": cfg.vobiz_auth_id, "X-Auth-Token": cfg.vobiz_auth_token,
+            "Content-Type": "application/json"},
+            json={"legs": "aleg", "aleg_url": f"https://{cfg.public_hostname}/transfer/{secret_path}",
+                  "aleg_method": "POST"})
+    except Exception as e:
+        return False, str(e)
+    return r.ok, f"HTTP {r.status_code} {r.text[:200]}"
 
 
 class Call:
@@ -96,6 +121,7 @@ class Call:
         self.transcript: list[dict] = []
         self.t_start = time.monotonic()
         self.ended_by = "caller"
+        self.transferring = False  # the agent is handing the caller to a human once its words played
         self.ending = False  # the agent said goodbye and called end_call: hang up once it is played
 
     def outcome(self) -> dict:
@@ -141,6 +167,7 @@ class Call:
         self._spawn(self._greet())
         self._spawn(self._live_loop())
         self._spawn(self._silence_watch())
+        self._spawn(self._time_cap())
 
     async def _on_media(self, payload: str) -> None:
         ulaw = base64.b64decode(payload)
@@ -179,6 +206,13 @@ class Call:
                         self.ending = True
                         self.ended_by = "agent"
                         self._spawn(self._hang_up())
+                elif ev.kind == "transfer":
+                    if (not self.cfg.transfer_number or self.dropping
+                            or (self.reply is None and not self._playing())):
+                        log.info("[%s] ignored transfer: its reply was not spoken", self.call_id)
+                    else:
+                        self.transferring = True
+                        self._spawn(self._transfer())
                 elif ev.kind == "generation_complete":
                     await self._finish_reply()
                 elif ev.kind == "interrupted":
@@ -199,6 +233,24 @@ class Call:
             raise
         except Exception as e:
             log.error("[%s] Gemini Live session ended: %s", self.call_id, e)
+            if not self.closed and not self.ending:
+                await self._fail_call()
+
+    async def _fail_call(self) -> None:
+        """Gemini is gone: tell the caller and hang up instead of leaving dead air."""
+        self.live_ready = False
+        self.ending, self.ended_by = True, "error"
+        text = self.cfg.goodbye or sorry_text(self.cfg.language)
+        with suppress(Exception):
+            for task in list(self.pumps):
+                task.cancel()
+            self.pumps.clear()
+            stream = await self.tts.take()
+            self._start_pump(stream, self.turn + 1)
+            self.turn += 1
+            await stream.feed(text + " ")
+            await stream.finish()
+        self._spawn(self._hang_up())
 
     async def _on_reply_text(self, text: str) -> None:
         if self.dropping:
@@ -215,7 +267,8 @@ class Call:
             self.turn += 1
             self.t_text = time.monotonic()
             self.caller_words = []
-            log.info("[%s] caller: %s", self.call_id, heard)
+            if self.cfg.log_transcripts:
+                log.info("[%s] caller: %s", self.call_id, heard)
             if heard:  # a prompted turn has no caller words: the caller is still silent
                 self.transcript.append({"role": "caller", "text": heard})
                 self.silence_step = 0
@@ -237,7 +290,8 @@ class Call:
             return
         spread = (self.text_times[-1] - self.t_text) * 1000 if self.text_times else 0
         said = "".join(self.reply_words).strip()
-        log.info("[%s] agent: %s", self.call_id, said)
+        if self.cfg.log_transcripts:
+            log.info("[%s] agent: %s", self.call_id, said)
         self.transcript.append({"role": "agent", "text": said})
         log.info("[%s] turn %d: reply text arrived in %d chunks over %d ms", self.call_id,
                  self.turn, len(self.text_times), spread)
@@ -320,6 +374,7 @@ class Call:
             self.dropping = True  # the rest of this Gemini turn is the reply being cut off
         self.barge_ins += 1
         self.ending = False  # the caller is still talking: do not hang up on them
+        self.transferring = False
         log.info("[%s] barge-in: %s", self.call_id, why)
         self.speaking = False
         self.gate.clear()
@@ -345,13 +400,63 @@ class Call:
             if self.silence_step == 1:
                 log.info("[%s] caller silent for %d s: asking if they are there", self.call_id, idle)
                 text = ("The caller has been silent. Gently ask, in one short sentence, whether "
-                        "they are still there.")
+                        "they are still there."
+                        + (f' Say exactly: "{self.cfg.reprompt}"' if self.cfg.reprompt else ""))
             else:
                 log.info("[%s] caller still silent: saying goodbye", self.call_id)
                 text = ("The caller is not responding. Say one short polite goodbye, then call "
-                        "end_call.")
+                        "end_call."
+                        + (f' Say exactly: "{self.cfg.goodbye}"' if self.cfg.goodbye else ""))
             with suppress(Exception):
                 await self.live.send_text(text)
+
+    async def _transfer(self) -> None:
+        """Hand the caller to a human after the 'connecting you' sentence has played. Vobiz then
+        runs the <Dial> XML and closes this media socket; if the API call fails the agent says so."""
+        deadline = time.monotonic() + 15
+        await asyncio.sleep(0.3)
+        while (self.reply is not None or self._playing()) and time.monotonic() < deadline:
+            await asyncio.sleep(0.1)
+        if not self.transferring or self.closed:
+            return
+        if not self.call_id:
+            ok, detail = False, "no call id in the start event"
+        else:
+            secret = self.cfg.stream_secret or "stream"
+            ok, detail = await asyncio.to_thread(request_transfer, self.cfg, self.call_id, secret)
+        if ok:
+            self.ended_by = "transfer"
+            log.info("[%s] transferred to a human (%s)", self.call_id, detail)
+            return
+        self.transferring = False
+        log.error("[%s] transfer failed: %s", self.call_id, detail)
+        with suppress(Exception):
+            await self.live.send_text(
+                "The transfer failed. Apologise in one short sentence, say you cannot connect them "
+                "right now, and offer to have a person call them back.")
+
+    async def _time_cap(self) -> None:
+        """A public demo must not run for ever: at MAX_CALL_S the agent closes the call politely,
+        and 20 s later the socket is closed whatever the model did."""
+        limit = self.cfg.max_call_s
+        if limit <= 0:
+            return
+        await asyncio.sleep(limit)
+        if self.closed or self.ending:
+            return
+        log.info("[%s] call reached MAX_CALL_S=%d s: closing it", self.call_id, limit)
+        self.ended_by = "time_limit"
+        with suppress(Exception):
+            await self.live.send_text(
+                "The call time limit has been reached. Say one short polite goodbye, then call "
+                "end_call." + (f' Say exactly: "{self.cfg.goodbye}"' if self.cfg.goodbye else ""))
+        await asyncio.sleep(20)
+        if not self.closed:
+            self.ending = False
+            with suppress(Exception):
+                await self._send({"event": "stop", "streamId": self.stream_id})
+            with suppress(Exception):
+                await self.ws.close()
 
     async def _hang_up(self) -> None:
         """End the call after the goodbye has finished playing. Waits for the reply text to end

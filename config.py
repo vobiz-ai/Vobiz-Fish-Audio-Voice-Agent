@@ -11,6 +11,15 @@ DEFAULT_SYSTEM_PROMPT = (
 )
 
 
+SORRY = {"hindi": "माफ़ कीजिए, कुछ गड़बड़ हो गई है। कृपया थोड़ी देर बाद फिर से कॉल कीजिए। धन्यवाद।"}
+SORRY_DEFAULT = "Sorry, something went wrong on my side. Please call again in a moment. Goodbye."
+
+
+def sorry_text(language: str) -> str:
+    """What the caller hears when the agent's brain fails mid-call (spoken straight through Fish)."""
+    return SORRY.get(language.strip().lower(), SORRY_DEFAULT)
+
+
 def normalise_host(raw: str) -> str:
     """Accept `https://host/` but reject a path: it would be doubled into every URL we build."""
     host = raw.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
@@ -53,6 +62,16 @@ class Config:
         "Repeat back any phone number, date or name the caller gives, and ask them to confirm it.")
     knowledge: str = ""  # facts the agent may use, e.g. opening hours
     silence_prompt_s: float = 10.0  # caller silent this long after the agent: ask once, then say goodbye
+    reprompt: str = ""  # said once after the silence; empty = the model words it
+    goodbye: str = ""  # said when the agent closes the call after silence or the time cap; empty = model
+    timezone: str = ""  # IANA name; the prompt then carries today's date and time (containers run UTC)
+    max_call_s: float = 900.0  # longest call; the agent then says goodbye and hangs up (0 = no cap)
+    log_transcripts: bool = True  # caller and agent words in the log; false in production
+    # Vobiz API credentials: with the token set, /answer and /hangup check Vobiz's signature
+    transfer_number: str = ""  # E.164; when set the agent can hand the caller to this human
+    from_number: str = ""  # a Vobiz number the account owns: caller ID shown on the transferred leg
+    vobiz_auth_id: str = ""
+    vobiz_auth_token: str = ""
     # Post-call outcome: JSON POSTed here when the call ends (empty = off)
     outcome_webhook_url: str = ""
     outcome_webhook_secret: str = ""
@@ -74,6 +93,18 @@ def load() -> Config:
     secret = get("STREAM_SECRET")
     if secret and not (secret.isascii() and secret.isalnum()):
         raise SystemExit("STREAM_SECRET must be ASCII letters and digits (it is a URL path segment).")
+    tn = get("TRANSFER_NUMBER")
+    if tn and not (tn.startswith("+") and tn[1:].isdigit()):
+        raise SystemExit("TRANSFER_NUMBER must be E.164, for example +919876543210.")
+    if tn and not (get("VOBIZ_AUTH_ID") and get("VOBIZ_AUTH_TOKEN")):
+        raise SystemExit("TRANSFER_NUMBER needs VOBIZ_AUTH_ID and VOBIZ_AUTH_TOKEN (the transfer is a Vobiz API call).")
+    tz = get("TIMEZONE")
+    if tz:
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(tz)
+        except Exception:
+            raise SystemExit(f"TIMEZONE {tz!r} is not an IANA name such as Asia/Kolkata.")
     d = Config("", "")
     return Config(
         fish_api_key=get("FISH_API_KEY"),
@@ -99,6 +130,15 @@ def load() -> Config:
         guardrails=get("GUARDRAILS", d.guardrails),
         knowledge=get("KNOWLEDGE", d.knowledge),
         silence_prompt_s=float(get("SILENCE_PROMPT_S", str(d.silence_prompt_s))),
+        reprompt=get("REPROMPT"),
+        goodbye=get("GOODBYE"),
+        timezone=get("TIMEZONE"),
+        max_call_s=float(get("MAX_CALL_S", str(d.max_call_s))),
+        log_transcripts=get("LOG_TRANSCRIPTS", "true").lower() not in ("0", "false", "no", "off"),
+        transfer_number=get("TRANSFER_NUMBER"),
+        from_number=get("FROM_NUMBER"),
+        vobiz_auth_id=get("VOBIZ_AUTH_ID"),
+        vobiz_auth_token=get("VOBIZ_AUTH_TOKEN"),
         outcome_webhook_url=get("OUTCOME_WEBHOOK_URL"),
         outcome_webhook_secret=get("OUTCOME_WEBHOOK_SECRET"),
         bind_host=get("BIND_HOST", d.bind_host),
