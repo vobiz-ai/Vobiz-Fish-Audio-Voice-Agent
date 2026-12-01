@@ -4,7 +4,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
-COPY app.py bridge.py config.py audio.py gemini_live.py fish_tts.py ./
+COPY app.py bridge.py config.py audio.py gemini_live.py fish_tts.py fish_stt.py pipeline.py ./
 
 # Most hosts supply PORT; config.py reads PORT before HTTP_PORT.
 ENV PORT=8080

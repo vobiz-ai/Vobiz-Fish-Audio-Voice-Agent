@@ -1,4 +1,5 @@
-"""Gemini Live as the ears and the brain: caller audio in, reply text out.
+"""PIPELINE=gemini-live: Gemini Live as the ears and the brain, caller audio in, reply text out.
+(The default pipeline is pipeline.py: Fish Audio STT, a Gemini text model, Fish Audio TTS.)
 
 Live models answer in audio only, so the session asks for audio plus a transcript of it, uses the
 transcript as the reply text for Fish Audio, and throws the audio away. This one connection replaces
@@ -32,8 +33,9 @@ def now_line(cfg: Config) -> str:
     return f"Today is {datetime.now(ZoneInfo(cfg.timezone)):%A %d %B %Y, %H:%M} ({cfg.timezone}).\n"
 
 
-def live_config(cfg: Config) -> types.LiveConnectConfig:
-    system = (
+def system_text(cfg: Config) -> str:
+    """The instructions both pipelines give the model that writes the replies."""
+    return (
         f"{cfg.system_prompt}\n\n"
         f"Speak {cfg.language}. Switch language only when the caller speaks a full sentence in "
         "another language, and then answer in that language.\n"
@@ -51,17 +53,24 @@ def live_config(cfg: Config) -> types.LiveConnectConfig:
         + ("\nIf the caller asks for a person, a human or an agent, say in one short sentence "
            "that you are connecting them, then call transfer_to_human. Do not call it otherwise."
            if cfg.transfer_number else ""))
-    declarations = [types.FunctionDeclaration(
+
+
+def declarations(cfg: Config) -> list[types.FunctionDeclaration]:
+    out = [types.FunctionDeclaration(
         name="end_call",
         description="Hang up the phone call. Call it right after you have said goodbye.")]
     if cfg.transfer_number:
-        declarations.append(types.FunctionDeclaration(
+        out.append(types.FunctionDeclaration(
             name="transfer_to_human",
             description="Connect the caller to a human. Call it right after you said you are connecting them."))
+    return out
+
+
+def live_config(cfg: Config) -> types.LiveConnectConfig:
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
-        tools=[types.Tool(function_declarations=declarations)],
-        system_instruction=system,
+        tools=[types.Tool(function_declarations=declarations(cfg))],
+        system_instruction=system_text(cfg),
         output_audio_transcription=types.AudioTranscriptionConfig(),
         input_audio_transcription=types.AudioTranscriptionConfig(),
         realtime_input_config=types.RealtimeInputConfig(

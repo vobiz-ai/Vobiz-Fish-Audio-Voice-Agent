@@ -1,13 +1,14 @@
-"""One phone call: Vobiz media stream -> Gemini Live (hears, decides, writes) -> Fish Audio (speaks).
+"""One phone call: Vobiz media stream -> a pipeline that hears and writes -> Fish Audio (speaks).
 
-    caller --PSTN-- Vobiz --mu-law--> Call --PCM 16k--> Gemini Live
+    caller --PSTN-- Vobiz --mu-law--> Call --PCM 16k--> pipeline (PIPELINE=fish: Fish Audio STT +
+                                                         a Gemini text model; gemini-live: Gemini Live)
                           <--playAudio-- Call <--mu-law-- Fish Audio TTS <--reply text--
 
 Turn model
-  * Gemini Live detects the end of the caller's turn and streams a transcript of its reply. Each
-    word goes to Fish Audio as it arrives, on a TTS socket that was opened before the turn began.
-    The Fish Audio request is closed on Gemini's `generation_complete`, not `turn_complete`: Gemini
-    holds `turn_complete` until its own (discarded) audio would have finished playing.
+  * The pipeline detects the end of the caller's turn and streams the reply text. Each word goes
+    to Fish Audio as it arrives, on a TTS socket that was opened before the turn began. The Fish
+    Audio request is closed on `generation_complete`, not `turn_complete` (Gemini Live holds
+    `turn_complete` until its own discarded audio would have finished playing).
   * Barge-in is decided here, from the caller's audio: ~300 ms of speech above the line's noise
     floor while the agent is playing. Gemini's `interrupted` flag is not used to stop playback:
     on real calls it fired on line noise, and at a low sensitivity it never fired at all.
@@ -35,6 +36,7 @@ from audio import Reslicer, SpeechDetector, Upsampler, loudness
 from config import Config, sorry_text
 from gemini_live import LiveSession
 from fish_tts import TTSStream, WarmTTS
+from pipeline import FishPipeline
 
 log = logging.getLogger("call")
 
@@ -87,10 +89,16 @@ def request_transfer(cfg: Config, call_id: str, secret_path: str) -> tuple[bool,
     return r.ok, f"HTTP {r.status_code} {r.text[:200]}"
 
 
+def make_session(cfg: Config):
+    """The object that hears the caller and writes replies, chosen by PIPELINE."""
+    return FishPipeline(cfg) if cfg.pipeline == "fish" else LiveSession(cfg)
+
+
 class Call:
-    def __init__(self, ws: WebSocket, cfg: Config, tts: WarmTTS, live: LiveSession | None = None):
+    def __init__(self, ws: WebSocket, cfg: Config, tts: WarmTTS, live=None):
         self.ws, self.cfg, self.tts = ws, cfg, tts
-        self.live = live or LiveSession(cfg)
+        self.live = live or make_session(cfg)
+        self.told_speaking = False  # what the pipeline was last told about the agent talking
         self.stream_id: str | None = None
         self.call_id: str | None = None
         self.up = Upsampler()
@@ -153,9 +161,11 @@ class Call:
                     if data.get("name") == f"turn-{self.turn}":
                         self.speaking = False
                         self.t_played = time.monotonic()
+                        self._agent_speaking(False)
                 elif event == "clearedAudio":
                     self.speaking = False
                     self.gate.set()
+                    self._agent_speaking(False)
         except WebSocketDisconnect:
             pass  # Vobiz ends a call by closing the socket; there is no inbound `stop`
         finally:
@@ -185,6 +195,12 @@ class Call:
         async with self._send_lock:
             await self.ws.send_text(json.dumps(obj))
 
+    def _agent_speaking(self, on: bool) -> None:
+        """Fish STT treats a short 'mm-hm' while the agent talks as a backchannel, not a new turn."""
+        if on != self.told_speaking and hasattr(self.live, "agent_speaking"):
+            self.told_speaking = on
+            self._spawn(self.live.agent_speaking(on))
+
     # ---- Gemini side ---------------------------------------------------------------------
 
     async def _live_loop(self) -> None:
@@ -192,7 +208,9 @@ class Call:
         try:
             await self.live.connect()
             self.live_ready = True
-            log.info("[%s] Gemini Live connected in %d ms", self.call_id, (time.monotonic() - t0) * 1000)
+            log.info("[%s] %s connected in %d ms", self.call_id,
+                     "Fish Audio STT" if self.cfg.pipeline == "fish" else "Gemini Live",
+                     (time.monotonic() - t0) * 1000)
             async for ev in self.live.events():
                 if ev.kind == "caller":
                     self.caller_words.append(ev.text)
@@ -213,6 +231,10 @@ class Call:
                     else:
                         self.transferring = True
                         self._spawn(self._transfer())
+                elif ev.kind == "retract":
+                    # The pipeline spoke on an end-of-turn guess and the caller was not finished.
+                    if self.reply is not None or self._playing():
+                        await self._barge_in("caller was not finished; early reply withdrawn")
                 elif ev.kind == "generation_complete":
                     await self._finish_reply()
                 elif ev.kind == "interrupted":
@@ -232,7 +254,7 @@ class Call:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log.error("[%s] Gemini Live session ended: %s", self.call_id, e)
+            log.error("[%s] %s session ended: %s", self.call_id, self.cfg.pipeline, e)
             if not self.closed and not self.ending:
                 await self._fail_call()
 
@@ -340,6 +362,7 @@ class Call:
                     gaps.append(f"{behind * 1000:.0f} ms at {sent_s:.1f} s")
                     t_first += behind  # playback restarts from here
             self.speaking = True
+            self._agent_speaking(True)
             sent_s += len(frame) / 8000
             await self._send({"event": "playAudio", "media": {
                 "contentType": "audio/x-mulaw", "sampleRate": 8000,
@@ -370,6 +393,8 @@ class Call:
         self.pumps.clear()  # cancelled pumps finish on the next loop pass; they are not playing
         if reply is not None:
             await reply.close()
+        if hasattr(self.live, "cancel_reply"):
+            self.live.cancel_reply()  # stop writing the reply the caller talked over
         if not self.gemini_idle:
             self.dropping = True  # the rest of this Gemini turn is the reply being cut off
         self.barge_ins += 1
@@ -377,6 +402,7 @@ class Call:
         self.transferring = False
         log.info("[%s] barge-in: %s", self.call_id, why)
         self.speaking = False
+        self._agent_speaking(False)
         self.gate.clear()
         await self._send({"event": "clearAudio", "streamId": self.stream_id})
         self._spawn(self._release_gate())
