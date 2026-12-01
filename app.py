@@ -117,12 +117,14 @@ def create_app(cfg: Config, tts: WarmTTS | None = None, live_factory=None) -> Fa
         return {
             "status": "ok",
             "active_calls": len(active),
-            "live_model": cfg.live_model,
+            "pipeline": cfg.pipeline,
+            **({"stt_model": cfg.stt_model, "stt_turn_mode": cfg.stt_turn_mode, "stt_eager": cfg.stt_eager,
+                "llm_models": list(cfg.llm_models), "llm_parallel": cfg.llm_parallel}
+               if cfg.pipeline == "fish" else {"live_model": cfg.live_model, "silence_ms": cfg.silence_ms}),
             "tts_model": cfg.tts_model,
             "voice_id": cfg.voice_id,
             "tts_speed": cfg.tts_speed,
             "fish_url": cfg.fish_url,
-            "silence_ms": cfg.silence_ms,
             "stream_secret": "set" if cfg.stream_secret else "UNSET",
             "signature_check": "on" if cfg.vobiz_auth_token else "off",
             "max_call_s": cfg.max_call_s,
